@@ -1,3 +1,4 @@
+import { supabase } from './lib/supabase.ts'
 import './client-bridge.ts';
 
 (function () {
@@ -4365,32 +4366,50 @@ import './client-bridge.ts';
     document.getElementById('authErr').textContent = '';
   });
 
-  formGiris.addEventListener('submit', function (ev) {
-    ev.preventDefault();
-    var btn = document.getElementById('clSubmitBtn');
-    btn.disabled = true;
-    btn.textContent = 'Kontrol ediliyor...';
-    document.getElementById('authErr').textContent = '';
-    window.ErtuCloud.companyLogin({
-      companyCode: document.getElementById('clCode').value.trim(),
-      username: document.getElementById('clUser').value.trim(),
-      password: document.getElementById('clPass').value
-    }).then(function (res) {
-      sessionBootSeq++;
-      cloudUser = null;
-      companySession = res.session;
-      cloudCompanies = res.companies || [];
-      try { sessionStorage.setItem('ertukasa_boot_mode', 'company'); } catch (e) {}
-      applyLoadedCompany(res.company);
-      showAppScreen();
-      render();
-      toast('Hoş geldiniz, ' + res.session.staffName + ' (' + data.firmaAd + ')');
-    }).catch(function (err) {
-      btn.disabled = false;
-      btn.textContent = 'Giriş Yap';
-      document.getElementById('authErr').textContent = err && err.message ? err.message : 'Giriş başarısız.';
-    });
-  });
+  formGiris.addEventListener('submit', async function (ev) {
+  ev.preventDefault();
+  var btn = document.getElementById('clSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = 'Kontrol ediliyor...';
+  document.getElementById('authErr').textContent = '';
+
+  const firmaKodu = document.getElementById('clCode').value.trim();
+  const kullaniciAdi = document.getElementById('clUser').value.trim();
+  const sifre = document.getElementById('clPass').value;
+
+  const { data: firma, error: firmaErr } = await supabase
+    .from('firmalar')
+    .select('*')
+    .eq('firma_kodu', firmaKodu)
+    .single();
+
+  if (firmaErr || !firma) {
+    btn.disabled = false;
+    btn.textContent = 'Giriş Yap';
+    document.getElementById('authErr').textContent = 'Firma bulunamadı.';
+    return;
+  }
+
+  const { data: kullanici, error: kulErr } = await supabase
+    .from('kullanicilar')
+    .select('*')
+    .eq('firma_id', firma.id)
+    .eq('kullanici_adi', kullaniciAdi)
+    .eq('sifre', sifre)
+    .single();
+
+  if (kulErr || !kullanici) {
+    btn.disabled = false;
+    btn.textContent = 'Giriş Yap';
+    document.getElementById('authErr').textContent = 'Kullanıcı adı veya şifre hatalı.';
+    return;
+  }
+
+  // Başarılı giriş
+  toast('Hoş geldiniz, ' + kullaniciAdi);
+  showAppScreen();
+  // Burada normal uygulama açılacak
+});
 
   formKayit.addEventListener('submit', function (ev) {
     ev.preventDefault();

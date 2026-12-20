@@ -1,3 +1,4 @@
+import { supabase } from './lib/supabase'
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, UserCheck, X } from 'lucide-react';
 import { ArchiveView } from './components/ArchiveView';
