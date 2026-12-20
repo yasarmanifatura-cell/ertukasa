@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ErtuKasa (v29)</title>
+<meta name="description" content="Çoklu Firma & Saha Tahsilat ve Kasa Defteri Sistemi">
+<meta property="og:title" content="ErtuKasa">
+<meta property="og:description" content="Çoklu Firma & Saha Tahsilat ve Kasa Defteri Sistemi">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- GİRİŞ EKRANI -->
+<div id="girisEkrani" class="giris-karti" style="display:none;">
+  <h2>📒 Kasa Defteri</h2>
+  <div class="giris-alt-baslik">Çoklu Firma &amp; Saha Tahsilat Sistemi (v29)</div>
+  <div class="giris-alan" id="girisFirmaAlani" style="display:none;">
+    <label for="girisFirmaSec">Firma</label>
+    <select id="girisFirmaSec" onchange="girisFirmaDegisti()"></select>
+  </div>
+  <div class="giris-alan">
+    <label for="girisKullaniciSec">Kullanıcı</label>
+    <select id="girisKullaniciSec" onchange="document.getElementById('girisSifre').focus()"></select>
+  </div>
+  <div class="giris-alan">
+    <label for="girisSifre">Şifre</label>
+    <input type="password" id="girisSifre" placeholder="Şifrenizi yazın..." onkeydown="if(event.key==='Enter') girisYap()">
+  </div>
+  <button type="button" class="giris-onay-btn" onclick="girisYap()">Giriş Yap</button>
+  <div style="margin-top:10px; text-align:center; font-size:12px; color:#64748b;">
+    Varsayılan yönetici: <strong>yonetici</strong> / Şifre: <strong>1234</strong>
+  </div>
+</div>
+
+<!-- ANA UYGULAMA -->
+<div class="defter" id="anaUygulama">
+  <div class="ust-sabit-komple">
+    <div class="baslik">
+    <div class="baslik-sol">
+      <h1>📒 ErtuKasa</h1>
+      <span class="firma-rozet" id="aktifFirmaRozet">🏢 -</span>
+      <span class="kullanici-rozet" id="aktifKullaniciRozet">👤 -</span>
+    </div>
+    <div class="ust-butonlar">
+      <button class="cikis-btn" onclick="cikisYap()">🚪 Çıkış</button>
+    </div>
+  </div>
+
+  <!-- SABİT SEKME + KASA ÇUBUĞU -->
+  <div class="ust-sabit">
+    <div class="sekme-cubugu">
+      <button type="button" class="sekme-btn aktif" id="btn-bilgiler" onclick="sekmeAc('bilgiler')">📊 BİLGİLER</button>
+      <button type="button" class="sekme-btn" id="btn-islem-yap" onclick="sekmeAc('islem-yap')">➕ İŞLEM YAP</button>
+      <button type="button" class="sekme-btn" id="btn-arsiv" onclick="sekmeAc('arsiv')">🗄️ ARŞİV</button>
+      <button type="button" class="sekme-btn" id="btn-arama" onclick="sekmeAc('arama')">🔍 ARAMA</button>
+      <button type="button" class="sekme-btn" id="btn-bakiye" onclick="sekmeAc('bakiye')">💰 BAKİYE</button>
+      <button type="button" class="sekme-btn" id="btn-log" onclick="sekmeAc('log')">🕒 HAREKET</button>
+      <button type="button" class="sekme-btn" id="btn-ayarlar" onclick="sekmeAc('ayarlar')">⚙️ AYARLAR</button>
+    </div>
+    <div class="kasa-cubugu" id="kasaCubugu"></div>
+  </div>
+  </div>
+
+  <div id="kasaYokUyari" class="kisitli-uyari-karti" style="display:none;">
+    🔒 Size tanımlı bir kasa bulunmuyor. Lütfen yöneticinizden kasa yetkisi isteyin.
+  </div>
+
+  <!-- 1. SEKME: BİLGİLER -->
+  <div class="sekme-panel aktif" id="panel-bilgiler">
+    <div id="bilgilerKisitliUyari" class="kisitli-uyari-karti" style="display:none;">
+      🔒 Bu kullanıcı hesabında özet görüntüleme yetkisi kapalıdır.
+    </div>
+
+    <div id="bilgilerIcerik">
+      <div class="kalem-bolumu" id="kasalarGenelBakis" style="display:none; margin-bottom:14px;">
+        <div class="form-etiket" style="margin:0 0 8px 0;">🧭 Tüm Kasalar – Canlı Saha &amp; Merkez Takibi (Kasa açmak için satıra tıklayın)</div>
+        <div class="genel-bakis-tablo-sarmal" style="overflow-x:auto;">
+          <table class="mini-tablo" style="min-width:740px;">
+            <thead>
+              <tr>
+                <th>Kasa</th>
+                <th>Sorumlu</th>
+                <th style="text-align:right;">Devreden</th>
+                <th style="text-align:right;">Nakit Tahsilat</th>
+                <th style="text-align:right;">Visa / Çek-Senet</th>
+                <th style="text-align:right;">Masraf (N+V)</th>
+                <th style="text-align:right;">Elde Kalan Nakit</th>
+              </tr>
+            </thead>
+            <tbody id="genelBakisGovde"></tbody>
+          </table>
+        </div>
+        <div class="genel-bakis-mobil" id="genelBakisMobil"></div>
+      </div>
+
+      <div class="ozet-alani">
+        <div class="kutu nakit-kutu">
+          <div class="kutu-baslik">
+            <span>💵 NAKİT KASA DURUMU</span>
+            <div style="display:flex; gap:5px; align-items:center;">
+              <button class="kucuk-detay-link" onclick="detayPenceresiAc('nakit')">Nakit Detayı ↗</button>
+              <button type="button" class="teslim-al-btn" id="ozetTeslimAlBtn" style="display:none;" onclick="teslimModalAc(aktifKasaId)">🤝 Teslim Al</button>
+            </div>
+          </div>
+          <div class="satir-bilgi">
+            <span>Dünden Devreden:</span>
+            <input type="number" id="dundenDevir" class="devir-input" value="0" step="0.01" oninput="devirKaydet()">
+          </div>
+          <div class="satir-bilgi" style="color:#1b5e20;">
+            <span id="ozetGirenNakitEtiket">+ Giren Nakit:</span>
+            <strong id="ozetGirenNakit">0,00 ₺</strong>
+          </div>
+          <div class="satir-bilgi" style="color:#b71c1c;">
+            <span id="ozetCikanNakitEtiket">- Çıkan Nakit:</span>
+            <strong id="ozetCikanNakit">0,00 ₺</strong>
+          </div>
+          <div class="satir-bilgi sonuc" style="color:#1b5e20;">
+            <span id="ozetGunSonuEtiket">GÜN SONU NAKİT:</span>
+            <span id="ozetGunSonuNakit">0,00 ₺</span>
+          </div>
+        </div>
+
+        <div class="kutu visa-kutu">
+          <div class="kutu-baslik">
+            <span>💳 VİSA (POS &amp; KART)</span>
+            <button class="kucuk-detay-link" onclick="detayPenceresiAc('visa')">Visa Detayı ↗</button>
+          </div>
+          <div class="satir-bilgi" style="color:#1b5e20;">
+            <span>+ Visa Tahsilat:</span>
+            <strong id="ozetVisaGelen">0,00 ₺</strong>
+          </div>
+          <div class="satir-bilgi" style="color:#b71c1c;">
+            <span id="ozetVisaGiderEtiket">- Visa Gider:</span>
+            <strong id="ozetVisaCikan">0,00 ₺</strong>
+          </div>
+          <div class="satir-bilgi sonuc" style="color:#0d47a1; margin-top: 22px;">
+            <span id="ozetVisaSonucEtiket">VİSA NET DURUM:</span>
+            <span id="ozetVisaNet">0,00 ₺</span>
+          </div>
+        </div>
+
+        <div class="kutu banka-kutu" id="ozetBankaKutu">
+          <div class="kutu-baslik">
+            <span>🏦 BANKA HAREKETLERİ</span>
+            <button class="kucuk-detay-link" onclick="detayPenceresiAc('banka')">Banka Detayı ↗</button>
+          </div>
+          <div class="satir-bilgi" style="color:#1b5e20;">
+            <span>+ Gelen:</span>
+            <strong id="ozetBankaGelen">0,00 ₺</strong>
+          </div>
+          <div class="satir-bilgi" style="color:#b71c1c;">
+            <span>- Çıkan:</span>
+            <strong id="ozetBankaCikan">0,00 ₺</strong>
+          </div>
+          <div class="satir-bilgi sonuc" style="color:#4a148c; margin-top: 22px;">
+            <span>BANKA NET FARK:</span>
+            <span id="ozetBankaNet">0,00 ₺</span>
+          </div>
+        </div>
+
+        <div class="kutu cek-kutu" id="ozetSahaCekKutu" style="display:none;">
+          <div class="kutu-baslik">
+            <span>📄 ÇEK &amp; SENET TAHSİLATI</span>
+          </div>
+          <div class="satir-bilgi" style="color:#1b5e20;">
+            <span>+ Çek Tahsilatı:</span>
+            <strong id="ozetSahaCekToplam">0,00 ₺</strong>
+          </div>
+          <div class="satir-bilgi" style="color:#1b5e20;">
+            <span>+ Senet Tahsilatı:</span>
+            <strong id="ozetSahaSenetToplam">0,00 ₺</strong>
+          </div>
+          <div class="satir-bilgi sonuc" style="color:#e65100; margin-top: 22px;">
+            <span>TOPLAM ÇEK + SENET:</span>
+            <span id="ozetSahaCekSenetToplam">0,00 ₺</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="kalem-bolumu">
+        <div class="kalem-ust-bar">
+          <div class="form-etiket" style="margin:0;" id="kalemBaslikMetni">Kalem Bazlı İşlem Toplamları (Aktif Gün)</div>
+          <div class="kalem-tarih-filtre">
+            <button type="button" class="kapsam-btn aktif" id="kapsam-aktif" onclick="kalemKapsamSec('aktif')">Aktif Dönem</button>
+            <button type="button" class="kapsam-btn" id="kapsam-aralik" onclick="kalemKapsamSec('aralik')">Tarih Aralığı</button>
+            <button type="button" class="kapsam-btn" id="kapsam-hepsi" onclick="kalemKapsamSec('hepsi')">Tümü</button>
+            <input type="date" id="kalemBasTarih" onchange="kalemKapsamSec('aralik')" title="Başlangıç Tarihi">
+            <span>-</span>
+            <input type="date" id="kalemBitTarih" onchange="kalemKapsamSec('aralik')" title="Bitiş Tarihi">
+          </div>
+        </div>
+
+        <div class="kalem-ozetleri">
+          <div class="mini-kutu g" data-saha-kalem="1"><span>Nakit Tahsilat</span><strong id="topNakitTahsilat">0,00 ₺</strong></div>
+          <div class="mini-kutu g" data-saha-kalem="1"><span>Visa Tahsilat</span><strong id="topVisaTahsilat">0,00 ₺</strong></div>
+          <div class="mini-kutu g" data-saha-kalem="1"><span>Çek (Tahsilat)</span><strong id="topCekTahsilat">0,00 ₺</strong></div>
+          <div class="mini-kutu g" data-saha-kalem="1"><span>Senet (Tahsilat)</span><strong id="topSenetTahsilat">0,00 ₺</strong></div>
+          <div class="mini-kutu g"><span>Bankaya Gelen</span><strong id="topBankayaGelen">0,00 ₺</strong></div>
+          <div class="mini-kutu g"><span>Mail Order (Tahsilat)</span><strong id="topMailOrderTahsilat">0,00 ₺</strong></div>
+
+          <div class="mini-kutu c"><span>Nakit Ödeme</span><strong id="topNakitOdeme">0,00 ₺</strong></div>
+          <div class="mini-kutu c"><span>Visa Ödeme</span><strong id="topVisaOdemeleri">0,00 ₺</strong></div>
+          <div class="mini-kutu c"><span>Havale (Ödeme)</span><strong id="topBankaHavalesi">0,00 ₺</strong></div>
+          <div class="mini-kutu c"><span>Mail Order (Ödeme)</span><strong id="topMailOrderOdeme">0,00 ₺</strong></div>
+          <div class="mini-kutu c"><span>Çek Senet (Ödeme)</span><strong id="topCekSenetOdeme">0,00 ₺</strong></div>
+
+          <div class="mini-kutu c" data-saha-kalem="1"><span>Nakit Gider</span><strong id="topNakitGider">0,00 ₺</strong></div>
+          <div class="mini-kutu c" data-saha-kalem="1"><span>Visa Gider</span><strong id="topVisaGider">0,00 ₺</strong></div>
+          <div class="mini-kutu c"><span>Banka Gider</span><strong id="topBankaGideri">0,00 ₺</strong></div>
+          <div class="mini-kutu c"><span>Banka Kesintiler</span><strong id="topBankaKesinti">0,00 ₺</strong></div>
+
+          <div class="mini-kutu t"><span>Bankaya Yatan</span><strong id="topBankayaYatan">0,00 ₺</strong></div>
+          <div class="mini-kutu t"><span>Bankadan Çekilen</span><strong id="topBankadanCekilen">0,00 ₺</strong></div>
+          <div class="mini-kutu t"><span>Banka Transfer</span><strong id="topBankaTransfer">0,00 ₺</strong></div>
+          <div class="mini-kutu t"><span>Çek Senet Ödemesi</span><strong id="topBankaCekSenetOdemesi">0,00 ₺</strong></div>
+
+          <div class="mini-kutu g" data-saha-kalem="1"><span>Kasa Transferi (Gelen)</span><strong id="topKasaTrfGelen">0,00 ₺</strong></div>
+          <div class="mini-kutu c" data-saha-kalem="1"><span>Kasa Transferi (Giden)</span><strong id="topKasaTrfGiden">0,00 ₺</strong></div>
+
+          <div class="mini-kutu b"><span>Satın Alma (Bakiye)</span><strong id="topSatinAlma">0,00 ₺</strong></div>
+          <div class="mini-kutu b"><span>Satış (Bakiye)</span><strong id="topSatis">0,00 ₺</strong></div>
+          <div class="mini-kutu b"><span>Devir (Bakiye)</span><strong id="topDevir">0,00 ₺</strong></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. SEKME: İŞLEM YAP & GÜNLÜK İŞLEMLER -->
+  <div class="sekme-panel" id="panel-islem-yap">
+    <div id="islemYapKisitli" class="kisitli-uyari-karti" style="display:none;">
+      🔒 Bu kullanıcı hesabında "İşlem Ekle / Düzelt" yetkisi bulunmuyor.
+    </div>
+
+    <div class="form-kutu" id="formKutu">
+      <div class="duzenle-uyari" id="duzenleUyari">
+        <span>✏️ DÜZENLEME MODU: Seçili kaydı güncelliyorsunuz.</span>
+        <button type="button" onclick="duzenlemeIptal()" style="background:#fff; border:1px solid #999; border-radius:4px; padding:4px 10px; cursor:pointer; font-weight:bold;">İptal Et</button>
+      </div>
+
+      <div class="form-etiket">1. İşlem Türünü Seçin</div>
+      <div class="islem-gruplari-grid" id="kalemListesi">
+        <div class="islem-grup-karti grup-gelir">
+          <div class="grup-baslik" onclick="mobilGrupAcKapat(this)"><span>📥 TAHSİLAT</span><span class="grup-ok">▼</span></div>
+          <div class="kalem-butonlari">
+            <button type="button" class="kalem-btn gelir-btn aktif" data-tur="gelir" data-ad="Nakit Tahsilat" data-banka="hayir" data-saha="evet" data-tema="gelir">+ NAKİT</button>
+            <button type="button" class="kalem-btn gelir-btn" data-tur="gelir" data-ad="Visa Tahsilat" data-banka="evet" data-saha="evet" data-tema="gelir">+ VİSA</button>
+            <button type="button" class="kalem-btn gelir-btn" data-tur="gelir" data-ad="Çek Tahsilat" data-banka="opsiyonel" data-saha="evet" data-tema="gelir">+ ÇEK</button>
+            <button type="button" class="kalem-btn gelir-btn" data-tur="gelir" data-ad="Senet Tahsilat" data-banka="hayir" data-saha="evet" data-tema="gelir">+ SENET</button>
+            <button type="button" class="kalem-btn gelir-btn" data-tur="gelir" data-ad="Bankaya Gelen" data-banka="evet" data-saha="hayir" data-tema="gelir">+ BANKAYA GELEN</button>
+            <button type="button" class="kalem-btn gelir-btn" data-tur="gelir" data-ad="Mail Order Tahsilat" data-banka="evet" data-saha="hayir" data-tema="gelir">+ MAİL ORDER</button>
+          </div>
+        </div>
+
+        <div class="islem-grup-karti grup-odeme">
+          <div class="grup-baslik" onclick="mobilGrupAcKapat(this)"><span>📤 ÖDEME</span><span class="grup-ok">▼</span></div>
+          <div class="kalem-butonlari">
+            <button type="button" class="kalem-btn odeme-btn" data-tur="gider" data-ad="Nakit Ödeme" data-banka="hayir" data-saha="hayir" data-tema="odeme">- NAKİT</button>
+            <button type="button" class="kalem-btn odeme-btn" data-tur="gider" data-ad="Visa Ödeme" data-banka="evet" data-saha="hayir" data-tema="odeme">- VİSA</button>
+            <button type="button" class="kalem-btn odeme-btn" data-tur="gider" data-ad="Havale Ödeme" data-banka="evet" data-saha="hayir" data-tema="odeme">- HAVALE</button>
+            <button type="button" class="kalem-btn odeme-btn" data-tur="gider" data-ad="Mail Order Ödeme" data-banka="evet" data-saha="hayir" data-tema="odeme">- MAİL ORDER</button>
+            <button type="button" class="kalem-btn odeme-btn" data-tur="gider" data-ad="Çek Senet Ödeme" data-banka="evet" data-saha="hayir" data-tema="odeme">- ÇEK SENET</button>
+          </div>
+        </div>
+
+        <div class="islem-grup-karti grup-gider">
+          <div class="grup-baslik" onclick="mobilGrupAcKapat(this)"><span>🧾 GİDER / MASRAF</span><span class="grup-ok">▼</span></div>
+          <div class="kalem-butonlari">
+            <button type="button" class="kalem-btn gider-btn" data-tur="gider" data-ad="Nakit Gider" data-banka="hayir" data-saha="evet" data-tema="gider">- NAKİT GİDER</button>
+            <button type="button" class="kalem-btn gider-btn" data-tur="gider" data-ad="Visa Gider" data-banka="evet" data-saha="evet" data-tema="gider">- VİSA GİDER</button>
+            <button type="button" class="kalem-btn gider-btn" data-tur="gider" data-ad="Banka Gider" data-banka="evet" data-saha="hayir" data-tema="gider">- BANKA GİDER</button>
+            <button type="button" class="kalem-btn gider-btn" data-tur="gider" data-ad="Banka Kesintiler" data-banka="evet" data-saha="hayir" data-tema="gider">- BANKA KESİNTİLER</button>
+          </div>
+        </div>
+
+        <div class="islem-grup-karti grup-banka">
+          <div class="grup-baslik" onclick="mobilGrupAcKapat(this)"><span>🏦 BANKA İŞLEMLERİ</span><span class="grup-ok">▼</span></div>
+          <div class="kalem-butonlari">
+            <button type="button" class="kalem-btn transfer-btn" data-tur="transfer" data-ad="Bankaya Yatan" data-banka="evet" data-saha="hayir" data-tema="banka">⇄ BANKAYA YATAN</button>
+            <button type="button" class="kalem-btn transfer-btn" data-tur="transfer" data-ad="Bankadan Çekilen" data-banka="evet" data-saha="hayir" data-tema="banka">⇄ BANKADAN ÇEKİLEN</button>
+            <button type="button" class="kalem-btn transfer-btn" data-tur="transfer" data-ad="Banka Transfer" data-banka="cift" data-saha="hayir" data-tema="banka">⇄ BANKA TRANSFER</button>
+            <button type="button" class="kalem-btn transfer-btn" data-tur="transfer" data-ad="Çek Senet Ödemesi" data-banka="evet" data-saha="hayir" data-tema="banka">⇄ ÇEK SENET ÖDEMESİ</button>
+          </div>
+        </div>
+
+        <div class="islem-grup-karti grup-bakiye">
+          <div class="grup-baslik" onclick="mobilGrupAcKapat(this)"><span>📋 BAKİYE İŞLEMLERİ</span><span class="grup-ok">▼</span></div>
+          <div class="kalem-butonlari">
+            <button type="button" class="kalem-btn bakiye-btn" data-tur="bakiye" data-ad="Satın Alma" data-banka="hayir" data-saha="hayir" data-tema="bakiye">+ SATIN ALMA</button>
+            <button type="button" class="kalem-btn bakiye-btn" data-tur="bakiye" data-ad="Satış" data-banka="hayir" data-saha="hayir" data-tema="bakiye">- SATIŞ</button>
+            <button type="button" class="kalem-btn bakiye-btn" data-tur="bakiye" data-ad="Devir" data-banka="hayir" data-saha="hayir" data-tema="bakiye">+ DEVİR</button>
+            <button type="button" class="kalem-btn bakiye-btn" data-tur="bakiye" data-ad="Borç Ekle" data-banka="hayir" data-saha="hayir" data-tema="bakiye">- BORÇ EKLE</button>
+            <button type="button" class="kalem-btn bakiye-btn" data-tur="bakiye" data-ad="Alacak Ekle" data-banka="hayir" data-saha="hayir" data-tema="bakiye">+ ALACAK EKLE</button>
+          </div>
+        </div>
+
+        <div class="islem-grup-karti grup-kasa">
+          <div class="grup-baslik" onclick="mobilGrupAcKapat(this)"><span>🔁 KASA TRANSFERİ (YÖNETİCİ)</span><span class="grup-ok">▼</span></div>
+          <div class="kalem-butonlari">
+            <button type="button" class="kalem-btn kasa-trf-btn" data-tur="transfer" data-ad="Kasa Transferi" data-banka="kasa" data-saha="evet" data-yonetici="evet" data-tema="kasa">⇄ KASA TRANSFERİ</button>
+            <button type="button" class="kalem-btn kasa-trf-btn" id="hizliTeslimBtn" style="display:none; background:#fff3e0; color:#e65100; border-color:#ffb74d;" onclick="teslimModalAc(aktifKasaId)">🤝 NAKİT TESLİM AL &amp; ARŞİVLE</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="adim2-kutu tema-gelir" id="adim2Kutu">
+        <div class="adim2-ust">
+          <span class="form-etiket" id="formAdim2Etiket" style="margin:0;">2. Tarih, Banka, Açıklama ve Tutar Girin</span>
+          <span class="secili-islem-rozet" id="seciliIslemRozet">📥 Nakit Tahsilat</span>
+        </div>
+        <div class="giris-satiri" id="islemGirisSatiri">
+          <input type="date" id="tarih" class="enter-gecis">
+
+          <select id="bankaSecim" class="enter-gecis" disabled>
+            <option value="">-- Kasa (Nakit) --</option>
+            <option value="Ziraat Bankası">Ziraat Bankası</option>
+            <option value="Garanti BBVA">Garanti BBVA</option>
+            <option value="İş Bankası">İş Bankası</option>
+            <option value="Yapı Kredi">Yapı Kredi</option>
+            <option value="Akbank">Akbank</option>
+            <option value="Halkbank">Halkbank</option>
+            <option value="VakıfBank">VakıfBank</option>
+            <option value="QNB Finansbank">QNB Finansbank</option>
+            <option value="DenizBank">DenizBank</option>
+            <option value="Diğer Banka">Diğer Banka</option>
+          </select>
+
+          <select id="hedefBankaSecim" class="hedef-banka enter-gecis">
+            <option value="">-- Hedef Banka Seçin --</option>
+            <option value="Ziraat Bankası">Ziraat Bankası</option>
+            <option value="Garanti BBVA">Garanti BBVA</option>
+            <option value="İş Bankası">İş Bankası</option>
+            <option value="Yapı Kredi">Yapı Kredi</option>
+            <option value="Akbank">Akbank</option>
+            <option value="Halkbank">Halkbank</option>
+            <option value="VakıfBank">VakıfBank</option>
+            <option value="QNB Finansbank">QNB Finansbank</option>
+            <option value="DenizBank">DenizBank</option>
+            <option value="Diğer Banka">Diğer Banka</option>
+          </select>
+
+          <select id="kaynakKasaSecim" class="kaynak-kasa enter-gecis" title="Nakit çıkacak kasa" onchange="kaynakKasaDegisti()"></select>
+          <select id="hedefKasaSecim" class="hedef-banka enter-gecis" title="Nakit girecek kasa"></select>
+
+          <input type="text" id="aciklama" class="enter-gecis" list="aciklamaOneriler" placeholder="Açıklama (Müşteri adı, ATM makbuzu, masraf detayı vb.)..." onfocus="aciklamaOnerileriniGuncelle()" oninput="aciklamaOnerileriniGuncelle()">
+          <datalist id="aciklamaOneriler"></datalist>
+          <input type="text" id="tutar" class="enter-gecis" inputmode="decimal" placeholder="Tutar (₺)" oninput="tutarCanliFormatla(this)">
+
+          <div class="satir-ici-makbuz" title="Bu işleme ait slip / dekont / fatura fotoğrafı ekle">
+            <label class="foto-sec-btn kompakt-foto-btn" title="Kamerayla Slip/Dekont Çek">
+              📷
+              <input type="file" id="makbuzKameraInput" accept="image/*" capture="environment" multiple style="display:none;" onchange="makbuzFotoSecildi(event)">
+            </label>
+            <label class="foto-sec-btn kompakt-foto-btn" style="border-color:#2e7d32; background:#f2f9f2; color:#1b5e20;" title="Dosya / Galeriden Dekont Seç">
+              📎 Dekont
+              <input type="file" id="makbuzGaleriInput" accept="image/*" multiple style="display:none;" onchange="makbuzFotoSecildi(event)">
+            </label>
+            <div class="foto-onizleme-kutu kompakt-onizleme" id="fotoOnizlemeKutu">
+              <img id="fotoOnizlemeImg" src="" alt="Dekont" onclick="tamEkranFotoAc(this.src)" title="Büyütmek için tıklayın">
+              <span style="font-size:11.5px; font-weight:bold; color:#1b5e20;">Ekli ✓</span>
+              <button type="button" class="foto-kaldir-btn" onclick="makbuzFotoTemizle()" title="Dekontu Kaldır">✖</button>
+            </div>
+          </div>
+
+          <button class="kaydet-btn" id="kaydetBtn" onclick="kayitKaydet()">KAYDET</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- GÜNLÜK İŞLEMLER LİSTESİ -->
+    <div style="margin-top: 10px;">
+      <div class="islemler-ust-bar">
+        <div class="islem-canli-ozet" id="islemCanliOzet"></div>
+        <button id="filtreBtn" onclick="filtreDegistir()">⏳ Sadece İşlenmeyenler</button>
+      </div>
+
+      <div class="tablo-sarmal">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:105px;">Tarih</th>
+              <th style="width:215px;">İşlem Türü</th>
+              <th>Banka &amp; Açıklama</th>
+              <th style="text-align:right; width:140px;">Tutar</th>
+              <th style="width:95px; text-align:center;" title="1. Siyah / 2. Mavi / 3. Kırmızı">3 Kutu</th>
+              <th style="width:145px; text-align:center;">İşlem</th>
+            </tr>
+          </thead>
+          <tbody id="defterGovde"></tbody>
+        </table>
+      </div>
+
+      <div class="mobil-liste" id="defterMobilListe"></div>
+    </div>
+  </div>
+
+  <!-- 3. SEKME: ARŞİV -->
+  <div class="sekme-panel" id="panel-arsiv">
+    <div id="arsivKisitli" class="kisitli-uyari-karti" style="display:none;">
+      🔒 Arşiv kayıtlarını görüntülemek için yetkiniz bulunmuyor.
+    </div>
+
+    <div id="arsivIcerikAlan">
+      <div class="filtre-panel">
+        <div class="form-etiket">Tarih Aralığı Seçin (Teslim Alınan / Devredilen Günler Silinmeden Saklanır)</div>
+        <div class="filtre-satiri">
+          <div class="filtre-alan">
+            <label for="arsivBaslangic">Başlangıç Tarihi</label>
+            <input type="date" id="arsivBaslangic" onchange="arsiviCiz()">
+          </div>
+          <div class="filtre-alan">
+            <label for="arsivBitis">Bitiş Tarihi</label>
+            <input type="date" id="arsivBitis" onchange="arsiviCiz()">
+          </div>
+          <button type="button" class="aksiyon-btn koyu" onclick="arsivTumunuGoster()">Tüm Arşivi Göster</button>
+        </div>
+      </div>
+      <div id="arsivIcerik"></div>
+    </div>
+  </div>
+
+  <!-- 4. SEKME: ARAMA -->
+  <div class="sekme-panel" id="panel-arama">
+    <div class="filtre-panel">
+      <div class="form-etiket">Karakter / Çift Kelime &amp; Makbuz Arama</div>
+      <div class="filtre-satiri">
+        <div class="filtre-alan arama-buyuk">
+          <label for="aramaKelime">Kelime veya Karakter (Örn: "garanti", "ahmet", "500")</label>
+          <input type="text" id="aramaKelime" list="aramaOneriler" placeholder="Kelime, tutar, tarih veya kayıt no (#179659...) yazın..." oninput="aramayiCalistir()">
+          <datalist id="aramaOneriler"></datalist>
+        </div>
+        <div class="filtre-alan">
+          <label for="aramaBasTarih">Başlangıç</label>
+          <input type="date" id="aramaBasTarih" onchange="aramayiCalistir()">
+        </div>
+        <div class="filtre-alan">
+          <label for="aramaBitTarih">Bitiş</label>
+          <input type="date" id="aramaBitTarih" onchange="aramayiCalistir()">
+        </div>
+        <div class="filtre-alan">
+          <label for="aramaTur">İşlem Türü</label>
+          <select id="aramaTur" onchange="aramayiCalistir()">
+            <option value="">Tümü</option>
+            <option value="Nakit Tahsilat">Nakit Tahsilat</option>
+            <option value="Visa Tahsilat">Visa Tahsilat</option>
+            <option value="Çek Tahsilat">Çek Tahsilat</option>
+            <option value="Senet Tahsilat">Senet Tahsilat</option>
+            <option value="Çek Senet Tahsilat">Çek Senet Tahsilat (Eski)</option>
+            <option value="Bankaya Gelen">Bankaya Gelen</option>
+            <option value="Mail Order Tahsilat">Mail Order Tahsilat</option>
+            <option value="Nakit Ödeme">Nakit Ödeme</option>
+            <option value="Visa Ödeme">Visa Ödeme</option>
+            <option value="Havale Ödeme">Havale Ödeme</option>
+            <option value="Mail Order Ödeme">Mail Order Ödeme</option>
+            <option value="Çek Senet Ödeme">Çek Senet Ödeme</option>
+            <option value="Nakit Gider">Nakit Gider</option>
+            <option value="Visa Gider">Visa Gider</option>
+            <option value="Banka Gider">Banka Gider</option>
+            <option value="Banka Kesintiler">Banka Kesintiler</option>
+            <option value="Bankaya Yatan">Bankaya Yatan</option>
+            <option value="Bankadan Çekilen">Bankadan Çekilen</option>
+            <option value="Banka Transfer">Banka Transfer</option>
+            <option value="Çek Senet Ödemesi">Çek Senet Ödemesi</option>
+            <option value="Kasa Transferi (Gelen)">Kasa Transferi (Gelen)</option>
+            <option value="Kasa Transferi (Giden)">Kasa Transferi (Giden)</option>
+            <option value="Satın Alma">Satın Alma (Bakiye)</option>
+            <option value="Satış">Satış (Bakiye)</option>
+            <option value="Devir">Devir (Bakiye)</option>
+          </select>
+        </div>
+        <div class="filtre-alan">
+          <label for="aramaMuhasebe">3 Kutu (Siyah / Mavi / Kırmızı)</label>
+          <select id="aramaMuhasebe" onchange="aramayiCalistir()">
+            <option value="hepsi">Hepsi</option>
+            <option value="siyah_bos">⬛ Siyah Kutu: Boş</option>
+            <option value="siyah_isaretli">⬛ Siyah Kutu: İşaretli</option>
+            <option value="mavi_bos">🟦 Mavi Kutu: Boş</option>
+            <option value="mavi_isaretli">🟦 Mavi Kutu: İşaretli</option>
+            <option value="kirmizi_bos">🟥 Kırmızı Kutu: Boş</option>
+            <option value="kirmizi_isaretli">🟥 Kırmızı Kutu: İşaretli</option>
+            <option value="hepsi_isaretli">✅ Üçü de İşaretli</option>
+            <option value="hicbiri">⏳ Hiçbiri İşaretsiz</option>
+          </select>
+        </div>
+        <div class="filtre-alan">
+          <label for="aramaKasa">Kasa</label>
+          <select id="aramaKasa" onchange="aramayiCalistir()"><option value="hepsi">Tüm Kasalar</option></select>
+        </div>
+        <button type="button" class="aksiyon-btn" onclick="aramayiTemizle()">Temizle</button>
+      </div>
+    </div>
+
+    <div class="sonuc-ozet-bar" id="aramaOzetBar">
+      <div class="ozet-bar-ust">
+        <span id="aramaKayitSayisi">🔎 0 kayıt bulundu</span>
+        <button type="button" class="ozet-ac-kapat-btn" id="aramaOzetToggle" onclick="aramaOzetAcKapat()">📊 Kalem Özeti ▸</button>
+      </div>
+      <div class="arama-ozet-sag kapali" id="aramaKalemOzeti"></div>
+    </div>
+
+    <div class="tablo-sarmal">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:105px;">Tarih</th>
+            <th style="width:215px;">İşlem Türü</th>
+            <th>Banka &amp; Açıklama</th>
+            <th style="text-align:right; width:140px;">Tutar</th>
+            <th style="width:95px; text-align:center;">3 Kutu</th>
+            <th style="width:145px; text-align:center;">İşlem</th>
+          </tr>
+        </thead>
+        <tbody id="aramaGovde"></tbody>
+        <tfoot id="aramaAltToplam" class="arama-tfoot"></tfoot>
+      </table>
+    </div>
+
+    <div class="mobil-liste" id="aramaMobilListe"></div>
+    <div id="aramaMobilToplam" style="display:none;"></div>
+  </div>
+
+  <!-- BAKİYE SEKMESİ (Arama ile aynı, işaretler ters) -->
+  <div class="sekme-panel" id="panel-bakiye">
+    <div class="filtre-panel">
+      <div class="form-etiket">Müşteri / Bakiye Takibi (İşaretler ters gösterilir)</div>
+      <div class="filtre-satiri">
+        <div class="filtre-alan arama-buyuk">
+          <label for="bakiyeKelime">Kelime veya Karakter</label>
+          <input type="text" id="bakiyeKelime" list="aramaOneriler" placeholder="Müşteri adı, tutar, tarih..." oninput="bakiyeyiCalistir()">
+        </div>
+        <div class="filtre-alan">
+          <label for="bakiyeBasTarih">Başlangıç</label>
+          <input type="date" id="bakiyeBasTarih" onchange="bakiyeyiCalistir()">
+        </div>
+        <div class="filtre-alan">
+          <label for="bakiyeBitTarih">Bitiş</label>
+          <input type="date" id="bakiyeBitTarih" onchange="bakiyeyiCalistir()">
+        </div>
+        <div class="filtre-alan">
+          <label for="bakiyeTur">İşlem Türü</label>
+          <select id="bakiyeTur" onchange="bakiyeyiCalistir()">
+            <option value="">Tümü</option>
+            <option value="Satın Alma">Satın Alma</option>
+            <option value="Satış">Satış</option>
+            <option value="Devir">Devir</option>
+            <option value="Borç Ekle">Borç Ekle</option>
+            <option value="Alacak Ekle">Alacak Ekle</option>
+            <option value="Nakit Tahsilat">Nakit Tahsilat</option>
+            <option value="Visa Tahsilat">Visa Tahsilat</option>
+            <option value="Nakit Ödeme">Nakit Ödeme</option>
+            <option value="Visa Ödeme">Visa Ödeme</option>
+          </select>
+        </div>
+        <div class="filtre-alan">
+          <label for="bakiyeKasa">Kasa</label>
+          <select id="bakiyeKasa" onchange="bakiyeyiCalistir()"><option value="hepsi">Tüm Kasalar</option></select>
+        </div>
+        <button type="button" class="aksiyon-btn" onclick="bakiyeTemizle()">Temizle</button>
+        <button type="button" class="aksiyon-btn" style="background:#ffebee; color:#b71c1c; border-color:#ef9a9a;" onclick="bakiyeTopluSil()">🗑️ Görünenleri Toplu Sil</button>
+        <button type="button" class="aksiyon-btn koyu" onclick="bakiyeExcelModalAc()">📥 Excel’den Alacak/Borç Ekle</button>
+      </div>
+    </div>
+
+    <div class="sonuc-ozet-bar" id="bakiyeOzetBar">
+      <div class="ozet-bar-ust">
+        <span id="bakiyeKayitSayisi">💰 0 kayıt bulundu</span>
+        <button type="button" class="ozet-ac-kapat-btn" id="bakiyeOzetToggle" onclick="bakiyeOzetAcKapat()">📊 Kalem Özeti ▸</button>
+      </div>
+      <div class="arama-ozet-sag kapali" id="bakiyeKalemOzeti"></div>
+    </div>
+
+    <div class="tablo-sarmal">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:105px;">Tarih</th>
+            <th style="width:215px;">İşlem Türü</th>
+            <th>Banka &amp; Açıklama</th>
+            <th style="text-align:right; width:140px;">Tutar (Ters)</th>
+            <th style="width:95px; text-align:center;">3 Kutu</th>
+            <th style="width:145px; text-align:center;">İşlem</th>
+          </tr>
+        </thead>
+        <tbody id="bakiyeGovde"></tbody>
+        <tfoot id="bakiyeAltToplam" class="arama-tfoot"></tfoot>
+      </table>
+    </div>
+
+    <div class="mobil-liste" id="bakiyeMobilListe"></div>
+    <div id="bakiyeMobilToplam" style="display:none;"></div>
+  </div>
+
+  <!-- 5. SEKME: HAREKET KAYDI -->
+  <div class="sekme-panel" id="panel-log">
+    <div id="logKisitli" class="kisitli-uyari-karti" style="display:none;">
+      🔒 Geriye dönük hareket kayıtlarını yalnızca yetkili kullanıcılar görebilir.
+    </div>
+
+    <div id="logIcerikAlan">
+      <div class="filtre-panel">
+        <div class="form-etiket">Geriye Dönük Kullanıcı Hareket Kaydı (Kim, Ne Zaman, Hangi İşlemi Yaptı)</div>
+        <div class="filtre-satiri">
+          <div class="filtre-alan arama-buyuk">
+            <label for="logArama">Kullanıcı veya Açıklama Filtresi</label>
+            <input type="text" id="logArama" placeholder="Kullanıcı adı, kasa, işlem tipi veya detay yazın..." oninput="loglariCiz()">
+          </div>
+          <button type="button" class="aksiyon-btn" onclick="document.getElementById('logArama').value=''; loglariCiz();">Temizle</button>
+        </div>
+      </div>
+
+      <div class="tablo-sarmal" style="display:block;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:165px;">Zaman</th>
+              <th style="width:140px;">Kullanıcı</th>
+              <th style="width:165px;">Eylem</th>
+              <th>Detay</th>
+            </tr>
+          </thead>
+          <tbody id="logGovde"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. SEKME: AYARLAR -->
+  <div class="sekme-panel" id="panel-ayarlar">
+    <div class="ayarlar-grid">
+      <div class="ayar-karti" id="kartKullaniciYonetim">
+        <div>
+          <h3>👥 Kullanıcı &amp; Yetki</h3>
+          <p>Yönetici, muhasebe ve saha personeli tanımla, şifre/yetki düzenle.</p>
+        </div>
+        <button type="button" class="ayar-btn yetki-btn" onclick="kullaniciModalAc()">Kullanıcı &amp; Yetki Aç</button>
+      </div>
+
+      <div class="ayar-karti" id="kartKasaYonetim">
+        <div>
+          <h3>📦 Kasalar &amp; Saha Personeli</h3>
+          <p>Pazarlama/saha kasası aç, sorumlu ata, pasife al veya saha nakdini teslim al.</p>
+        </div>
+        <button type="button" class="ayar-btn yetki-btn" onclick="kasaModalAc()">Kasaları Yönet</button>
+      </div>
+
+      <div class="ayar-karti" id="kartFirmaYonetim">
+        <div>
+          <h3>🏢 Firmalar (Çoklu Firma)</h3>
+          <p>Kendi firmanızı düzenleyin veya müşteri/promosyon firması açıp test edin.</p>
+        </div>
+        <button type="button" class="ayar-btn detay-btn" onclick="firmaModalAc()">Firmaları Yönet</button>
+      </div>
+
+      <div class="ayar-karti" id="kartBankaDetay">
+        <div>
+          <h3>🔍 Banka &amp; Visa Detayı</h3>
+          <p>Banka bazlı POS, havale, virman ve net durum dökümü.</p>
+        </div>
+        <button type="button" class="ayar-btn detay-btn" onclick="detayPenceresiAc('hepsi')">Banka &amp; Visa Detayı Aç</button>
+      </div>
+
+      <div class="ayar-karti" id="kartGunuDevret">
+        <div>
+          <h3>🔄 Günü Devret</h3>
+          <p>Seçili kasanın gün sonu nakdini devret ve kayıtları arşive aktar.</p>
+        </div>
+        <button type="button" class="ayar-btn koyu" onclick="gunuDevret()">Günü Devret</button>
+      </div>
+
+      <div class="ayar-karti" id="kartExcelAktar">
+        <div>
+          <h3>📊 Excel'e Aktar</h3>
+          <p>Tarih aralığına göre kayıtları CSV/Excel dosyası olarak indir.</p>
+        </div>
+        <button type="button" class="ayar-btn" onclick="excelModalAc()">Excel'e Aktar</button>
+      </div>
+
+      <div class="ayar-karti" id="kartYedekle">
+        <div>
+          <h3>💾 Yedekle / Geri Yükle</h3>
+          <p>Tüm firma verilerini, kasaları, arşivi ve makbuzları yedekle.</p>
+        </div>
+        <button type="button" class="ayar-btn" onclick="yedekModalAc()">Yedekle / Geri Yükle</button>
+      </div>
+
+      <div class="ayar-karti">
+        <div>
+          <h3>🖨️ Yazdır</h3>
+          <p>Defter özetini ve kayıtları yazıcı veya PDF olarak al.</p>
+        </div>
+        <button type="button" class="ayar-btn" onclick="window.print()">Yazdır</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="alt-bilgi-cubugu">
+    © 2027 Yaşar Man.Mef. ve Ev Teks.Tic.San.Ltd.Şti.– Tüm Hakları Saklıdır • ErtuStudio tarafından yapılmıştır
+  </div>
+</div>
+
+<!-- KULLANICI & YETKİ YÖNETİMİ MODAL -->
+<div class="modal-arka" id="kullaniciModal" onclick="if(event.target===this) kullaniciModalKapat()">
+  <div class="modal-kutu">
+    <div class="modal-ust">
+      <h2>👥 KULLANICI TANIMLAMA, ŞİFRE &amp; YETKİ AYARLARI</h2>
+      <button class="kapat-btn" onclick="kullaniciModalKapat()">✖ Kapat</button>
+    </div>
+
+    <div class="filtre-panel" style="margin-bottom:14px;">
+      <div class="form-etiket">Yeni Kullanıcı Tanımla</div>
+      <div class="filtre-satiri">
+        <div class="filtre-alan">
+          <label>Ad Soyad</label>
+          <input type="text" id="yeniKulAdSoyad" placeholder="Örn: Ahmet Pazarlama">
+        </div>
+        <div class="filtre-alan">
+          <label>Kullanıcı Adı</label>
+          <input type="text" id="yeniKulKullanici" placeholder="Örn: ahmet">
+        </div>
+        <div class="filtre-alan">
+          <label>Şifre</label>
+          <input type="text" id="yeniKulSifre" placeholder="Şifre belirleyin">
+        </div>
+        <div class="filtre-alan">
+          <label>Hazır Rol Şablonu</label>
+          <select id="yeniKulRol" onchange="hazirRolUygula()">
+            <option value="saha">Saha / Pazarlama Personeli (Sadece Kendi Kasası)</option>
+            <option value="muhasebe">Muhasebe / Merkez (Kasa Görür, Devir Yok)</option>
+            <option value="patron">Yönetici (Tam Yetki)</option>
+          </select>
+        </div>
+        <button type="button" class="aksiyon-btn koyu" onclick="kullaniciEkle()">+ Kullanıcı Ekle</button>
+      </div>
+
+      <div class="yetki-grid">
+        <label class="yetki-check"><input type="checkbox" id="yk_tumKasaGor"> Tüm Kasaları &amp; Teslimatları Gör (Yönetici)</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_islemYap" checked> İşlem Ekle</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_kendiDuzelt" checked> Kendi Kaydını Düzelt</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_kendiSil" checked> Kendi Kaydını Sil</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_baskasiDuzelt"> Başkasının Kaydını Düzelt</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_baskasiSil"> Başkasının Kaydını Sil</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_kutuIsaretle"> 3 Kutu İşaretle</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_arsivGor" checked> Arşiv Gör</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_gunuDevret"> Günü Devret</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_logGor"> Hareket Kaydı (Log) Gör</label>
+        <label class="yetki-check"><input type="checkbox" id="yk_excelYedek"> Excel &amp; Yedek</label>
+      </div>
+    </div>
+
+    <div class="kul-duzenle-kutu" id="kulDuzenleKutu">
+      <div class="form-etiket" id="kulDuzenleBaslik" style="color:#7f5300;">✏️ Kullanıcı Bilgisi &amp; Şifre Düzenle</div>
+      <div class="filtre-satiri">
+        <div class="filtre-alan">
+          <label>Ad Soyad</label>
+          <input type="text" id="duzKulAdSoyad">
+        </div>
+        <div class="filtre-alan">
+          <label>Kullanıcı Adı</label>
+          <input type="text" id="duzKulKullanici">
+        </div>
+        <div class="filtre-alan">
+          <label>Yeni Şifre</label>
+          <input type="text" id="duzKulSifre" onkeydown="if(event.key==='Enter') kullaniciDuzenleKaydet()">
+        </div>
+        <button type="button" class="aksiyon-btn koyu" onclick="kullaniciDuzenleKaydet()">💾 Değişiklikleri Kaydet</button>
+        <button type="button" class="aksiyon-btn" onclick="kullaniciDuzenleIptal()">İptal</button>
+      </div>
+    </div>
+
+    <div class="form-etiket">Kayıtlı Kullanıcılar ve Yetkileri</div>
+    <div style="overflow-x:auto;">
+      <table class="modal-tablo">
+        <thead>
+          <tr>
+            <th>Ad Soyad / Kullanıcı</th>
+            <th>Rol</th>
+            <th style="text-align:center;">Tüm Kasalar</th>
+            <th style="text-align:center;">Kendi Düzelt</th>
+            <th style="text-align:center;">Kendi Sil</th>
+            <th style="text-align:center;">Başkası Düzelt</th>
+            <th style="text-align:center;">Başkası Sil</th>
+            <th style="text-align:center;">İşlem</th>
+          </tr>
+        </thead>
+        <tbody id="kullaniciListeGovde"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- KASA TANIMLAMA & YETKİLENDİRME MODAL -->
+<div class="modal-arka" id="kasaModal" onclick="if(event.target===this) kasaModalKapat()">
+  <div class="modal-kutu">
+    <div class="modal-ust">
+      <h2>📦 KASA TANIMLAMA &amp; SAHA PERSONELİ ATAMA</h2>
+      <button class="kapat-btn" onclick="kasaModalKapat()">✖ Kapat</button>
+    </div>
+    <div class="filtre-panel" style="margin-bottom:14px;">
+      <div class="form-etiket">Yeni Saha / Pazarlama Kasası Aç</div>
+      <div class="filtre-satiri">
+        <div class="filtre-alan arama-buyuk">
+          <label for="yeniKasaAd">Kasa Adı (Örn: Ahmet Saha, Ege Bölge Aracı)</label>
+          <input type="text" id="yeniKasaAd" placeholder="Kasa veya personel adı..." onkeydown="if(event.key==='Enter') kasaEkle()">
+        </div>
+        <button type="button" class="aksiyon-btn koyu" onclick="kasaEkle()">+ Kasa Aç</button>
+      </div>
+      <div class="form-etiket" style="margin-top:10px; margin-bottom:4px;">Bu kasayı kullanacak saha personeli</div>
+      <div class="yetki-grid" id="yeniKasaKullanicilari" style="margin:0;"></div>
+    </div>
+    <div class="form-etiket">Kayıtlı Kasalar</div>
+    <div id="kasaListeAlan"></div>
+  </div>
+</div>
+
+<!-- YÖNETİCİ: SAHA NAKİT TESLİM AL & ARŞİVLE MODAL -->
+<div class="modal-arka" id="teslimModal" onclick="if(event.target===this) teslimModalKapat()">
+  <div class="modal-kutu dar-modal">
+    <div class="modal-ust">
+      <h2>🤝 SAHA NAKİT TESLİM AL &amp; ARŞİVLE</h2>
+      <button class="kapat-btn" onclick="teslimModalKapat()">✖ Kapat</button>
+    </div>
+    <div id="teslimModalOzet" style="background:#faf7f2; border:1.5px solid #d6cbb9; border-radius:8px; padding:12px; margin-bottom:12px; font-size:13.5px;"></div>
+    <div class="filtre-alan" style="margin-bottom:10px;">
+      <label for="teslimHedefKasa">Nakit Hangi Kasaya Alınsın?</label>
+      <select id="teslimHedefKasa"></select>
+    </div>
+    <div class="filtre-alan" style="margin-bottom:10px;">
+      <label for="teslimTutar">Teslim Alınan Nakit Tutarı (₺)</label>
+      <input type="text" id="teslimTutar" inputmode="decimal" oninput="tutarCanliFormatla(this)">
+    </div>
+    <div class="filtre-alan" style="margin-bottom:10px;">
+      <label for="teslimAciklama">Açıklama</label>
+      <input type="text" id="teslimAciklama" placeholder="Örn: Saha dönüşü nakit teslimi">
+    </div>
+    <label class="yetki-check" style="background:#fff3e0; border:1px solid #ffcc80; padding:9px 10px; border-radius:6px; margin-bottom:14px;">
+      <input type="checkbox" id="teslimArsivleSec" checked>
+      <span>Teslim sonrası saha kasasının aktif işlemlerini otomatik Arşive al</span>
+    </label>
+    <div style="display:flex; gap:8px;">
+      <button type="button" class="aksiyon-btn turuncu" style="flex:1;" onclick="teslimAlOnayla()">✅ Teslim Al ve Sonlandır</button>
+      <button type="button" class="aksiyon-btn" onclick="teslimModalKapat()">Vazgeç</button>
+    </div>
+  </div>
+</div>
+
+<!-- ÇOKLU FİRMA YÖNETİMİ MODAL -->
+<div class="modal-arka" id="firmaModal" onclick="if(event.target===this) firmaModalKapat()">
+  <div class="modal-kutu">
+    <div class="modal-ust">
+      <h2>🏢 ÇOKLU FİRMA (TENANT) YÖNETİMİ</h2>
+      <button class="kapat-btn" onclick="firmaModalKapat()">✖ Kapat</button>
+    </div>
+    <p style="font-size:13px; color:#555; margin-top:0;">
+      Her firma kendi kullanıcıları, kasaları, kayıtları ve arşiviyle tamamen izole tutulur. Online sürüme geçildiğinde bu yapı doğrudan Supabase çoklu firma (RLS) tablosuna bağlanır.
+    </p>
+    <div class="filtre-panel" style="margin-bottom:14px;">
+      <div class="form-etiket">Yeni Firma / Müşteri Hesabı Ekle</div>
+      <div class="filtre-satiri">
+        <div class="filtre-alan arama-buyuk">
+          <label for="yeniFirmaAd">Firma Ünvanı</label>
+          <input type="text" id="yeniFirmaAd" placeholder="Örn: Örnek Tekstil Ltd. Şti." onkeydown="if(event.key==='Enter') firmaEkle()">
+        </div>
+        <button type="button" class="aksiyon-btn koyu" onclick="firmaEkle()">+ Firma Oluştur</button>
+      </div>
+    </div>
+    <div class="form-etiket">Kayıtlı Firmalar</div>
+    <div id="firmaListeAlan"></div>
+  </div>
+</div>
+
+<!-- DETAY DÖKÜMÜ MODAL (VİSA / BANKA / NAKİT) -->
+<div class="modal-arka" id="detayModal" onclick="if(event.target===this) detayPenceresiKapat()">
+  <div class="modal-kutu">
+    <div class="modal-ust">
+      <h2 id="detayModalBaslik">🏦 BANKA VE VİSA DETAY DÖKÜMÜ</h2>
+      <button class="kapat-btn" onclick="detayPenceresiKapat()">✖ Kapat</button>
+    </div>
+
+    <div id="detayVisaBolum">
+      <div class="modal-alt-baslik" style="background:#e3f2fd; color:#0d47a1;">💳 VİSA (POS &amp; KART) BANKA BAZLI DÖKÜM</div>
+      <div style="overflow-x:auto;">
+        <table class="modal-tablo">
+          <thead>
+            <tr>
+              <th>Banka Adı</th>
+              <th style="text-align:right;">+ Visa Tahsilat</th>
+              <th style="text-align:right;">- Visa Gider/Ödeme</th>
+              <th style="text-align:right;">Net Visa</th>
+            </tr>
+          </thead>
+          <tbody id="modalVisaGovde"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="detayBankaBolum">
+      <div class="modal-alt-baslik" style="background:#f3e5f5; color:#4a148c; margin-top:16px;">🏦 BANKA HESAPLARI DETAYI</div>
+      <div style="overflow-x:auto;">
+        <table class="modal-tablo">
+          <thead>
+            <tr>
+              <th>Banka Adı</th>
+              <th style="text-align:right;">+ Gelen / Yatan</th>
+              <th style="text-align:right;">- Ödeme / Havale</th>
+              <th style="text-align:right;">- Çekilen</th>
+              <th style="text-align:right;">- Kesinti</th>
+              <th style="text-align:right;">Net Fark</th>
+            </tr>
+          </thead>
+          <tbody id="modalBankaGovde"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="detayNakitBolum">
+      <div class="modal-alt-baslik" style="background:#e8f5e9; color:#1b5e20; margin-top:16px;">💵 NAKİT KASA DETAY DÖKÜMÜ</div>
+      <div style="overflow-x:auto;">
+        <table class="modal-tablo">
+          <thead>
+            <tr>
+              <th>Nakit Kalemi</th>
+              <th style="text-align:right;">+ Giren Nakit</th>
+              <th style="text-align:right;">- Çıkan Nakit</th>
+            </tr>
+          </thead>
+          <tbody id="modalNakitGovde"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- EXCEL AKTAR MODAL -->
+<div class="modal-arka" id="excelModal" onclick="if(event.target===this) excelModalKapat()">
+  <div class="modal-kutu dar-modal">
+    <div class="modal-ust">
+      <h2>📊 EXCEL'E AKTAR (TARİH ARALIĞI)</h2>
+      <button class="kapat-btn" onclick="excelModalKapat()">✖ Kapat</button>
+    </div>
+    <p style="font-size:13.5px; color:#555; margin-top:0;">Aktif defter ve arşivdeki kayıtları tarih aralığına göre CSV/Excel olarak indirebilirsiniz.</p>
+    <div class="filtre-satiri" style="margin-bottom:14px;">
+      <div class="filtre-alan" style="flex:1;">
+        <label for="excelBasTarih">Başlangıç Tarihi</label>
+        <input type="date" id="excelBasTarih">
+      </div>
+      <div class="filtre-alan" style="flex:1;">
+        <label for="excelBitTarih">Bitiş Tarihi</label>
+        <input type="date" id="excelBitTarih">
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button type="button" class="aksiyon-btn koyu" style="flex:1;" onclick="excelIndir(false)">📅 Seçili Tarihleri İndir</button>
+      <button type="button" class="aksiyon-btn" style="flex:1;" onclick="excelIndir(true)">📋 Tümünü İndir</button>
+    </div>
+  </div>
+</div>
+
+<!-- YEDEKLE & GERİ YÜKLE MODAL -->
+<div class="modal-arka" id="yedekModal" onclick="if(event.target===this) yedekModalKapat()">
+  <div class="modal-kutu dar-modal">
+    <div class="modal-ust">
+      <h2>💾 YEDEKLEME &amp; GERİ YÜKLEME</h2>
+      <button class="kapat-btn" onclick="yedekModalKapat()">✖ Kapat</button>
+    </div>
+    <div id="depolamaDurumBilgi" style="background:#faf7f2; border:1px solid #d6cbb9; padding:9px 11px; border-radius:6px; font-size:12.5px; margin-bottom:12px;"></div>
+    <p style="font-size:13.5px; color:#555; margin-top:0;">Tüm firmalar, kasalar, kayıtlar, arşiv, makbuz fotoğrafları ve kullanıcı ayarları tek bir JSON dosyasına yedeklenir.</p>
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <button type="button" class="aksiyon-btn koyu" onclick="yedekIndir()">⬇️ Yedek Dosyasını İndir (.json)</button>
+      <label class="aksiyon-btn" style="text-align:center; display:block;">
+        ⬆️ Yedek Dosyasından Geri Yükle
+        <input type="file" accept=".json" style="display:none;" onchange="yedekYukle(event)">
+      </label>
+    </div>
+  </div>
+</div>
+
+<!-- MAKBUZ & BELGE MODAL -->
+<div class="modal-arka" id="dekontModal" onclick="if(event.target===this) dekontModalKapat()">
+  <div class="modal-kutu dar-modal">
+    <div class="modal-ust">
+      <h2 id="dekontModalBaslik">🧾 MAKBUZ &amp; BELGE</h2>
+      <button class="kapat-btn" onclick="dekontModalKapat()">✖ Kapat</button>
+    </div>
+    <div id="dekontIcerik"></div>
+  </div>
+</div>
+
+<!-- TAM EKRAN MAKBUZ FOTOĞRAF MODAL -->
+<div class="modal-arka" id="tamEkranFotoModal" onclick="if(event.target===this || event.target.id==='tamEkranFotoAlan') tamEkranFotoKapat()" style="z-index:1100; background:rgba(0,0,0,0.92);">
+  <div style="position:fixed; top:12px; right:14px; display:flex; gap:8px; z-index:1110; flex-wrap:wrap; align-items:center;">
+    <button type="button" class="aksiyon-btn" style="padding:5px 10px;" onclick="fotoZoomDegistir(-0.25)">➖ Uzaklaştır</button>
+    <span id="fotoZoomOran" style="color:#fff; font-weight:bold; font-size:13px; min-width:46px; text-align:center;">100%</span>
+    <button type="button" class="aksiyon-btn" style="padding:5px 10px;" onclick="fotoZoomDegistir(0.25)">➕ Yakınlaştır</button>
+    <button type="button" class="aksiyon-btn" style="padding:5px 10px;" onclick="fotoZoomSifirla()">↺ Sıfırla</button>
+    <a id="tamEkranIndirLink" href="" download="Makbuz.jpg" class="aksiyon-btn koyu" style="text-decoration:none; display:inline-block; padding:5px 10px;">⬇️ İndir</a>
+    <button type="button" class="kapat-btn" style="padding:5px 11px;" onclick="tamEkranFotoKapat()">✖ Kapat</button>
+  </div>
+  <div id="tamEkranFotoAlan" style="width:100vw; height:100vh; display:flex; align-items:center; justify-content:center; overflow:hidden; cursor:grab;">
+    <img id="tamEkranFotoImg" src="" alt="Makbuz Tam Ekran" draggable="false" style="max-width:92vw; max-height:84vh; border-radius:8px; border:2px solid #fff; transform-origin:center center; transition:transform 0.08s ease-out;">
+  </div>
+  <div style="position:fixed; bottom:10px; left:50%; transform:translateX(-50%); color:#ccc; font-size:12px; background:rgba(0,0,0,0.6); padding:4px 10px; border-radius:6px; pointer-events:none;">
+    🖱️ Fare tekerleği ile yakınlaştırın • Sürükleyerek gezinin • Çift tıklayarak sıfırlayın
+  </div>
+</div>
+
+<!-- BAKİYE EXCEL İMPORT MODAL -->
+<div class="modal-arka" id="bakiyeExcelModal" onclick="if(event.target===this) bakiyeExcelModalKapat()">
+  <div class="modal-kutu dar-modal">
+    <div class="modal-ust">
+      <h2>📥 Excel / CSV’den Alacak &amp; Borç Ekle</h2>
+      <button class="kapat-btn" onclick="bakiyeExcelModalKapat()">✖ Kapat</button>
+    </div>
+    <p style="font-size:13.5px; color:#555; margin-top:0;">
+      CSV dosyası formatı (virgül veya noktalı virgül ayırıcı, UTF-8):<br>
+      <code>Tarih,Açıklama,Tutar,Tür</code><br>
+      Tür boş bırakılırsa tutarın işaretine göre belirlenir (negatif = Borç, pozitif = Alacak).<br>
+      Excel’de kaydederken <strong>UTF-8</strong> seçin veya şablonu kullanın.
+    </p>
+    <div class="filtre-alan" style="margin-bottom:12px;">
+      <label>CSV Dosyası Seç</label>
+      <input type="file" id="bakiyeExcelDosya" accept=".csv,.txt" onchange="bakiyeExcelOku(event)">
+    </div>
+    <div style="margin-bottom:10px;">
+      <button type="button" class="aksiyon-btn" onclick="bakiyeSablonIndir()">📄 Şablon İndir (CSV)</button>
+    </div>
+    <div id="bakiyeExcelOnizleme" style="max-height:200px; overflow:auto; font-size:12.5px; background:#f7f3eb; padding:8px; border-radius:6px; display:none;"></div>
+    <div style="display:flex; gap:8px; margin-top:12px;">
+      <button type="button" class="aksiyon-btn koyu" style="flex:1;" onclick="bakiyeExcelKaydet()">✅ Seçilenleri Ekle</button>
+      <button type="button" class="aksiyon-btn" onclick="bakiyeExcelModalKapat()">Vazgeç</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

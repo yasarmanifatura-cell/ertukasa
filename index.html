@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ErtuKasa — Kasa ve Tahsilat Defteri</title>
+<meta name="description" content="Basit ve anlaşılır kasa, saha tahsilat, banka ve cari bakiye takip programı.">
+<link rel="stylesheet" href="/src/app.css">
+</head>
+<body>
+
+<div class="giris-ekran no-print" id="bootSplash" style="background:linear-gradient(135deg,#e9f2fc 0%,#dceafa 100%); color:#0e2239;">
+  <div style="background:#fff; border:1px solid #bfd7ef; border-radius:12px; padding:22px 26px; box-shadow:0 12px 32px rgba(14,34,57,0.1); text-align:center; max-width:340px; width:100%;">
+    <div style="font-size:18px; font-weight:700; color:#0e2239;">ErtuKasa</div>
+    <div id="bootSplashText" style="font-size:13px; color:#47627e; margin-top:6px;">Oturum açılıyor...</div>
+  </div>
+</div>
+
+<div class="giris-ekran no-print" id="authScreen" style="display:none;">
+  <img src="/src/assets/images/login_crisp_future_bg_1797371613695.jpg" alt="" referrerpolicy="no-referrer" class="giris-bg-img" onerror="this.style.display='none'">
+  <div class="giris-bg-scrim"></div>
+  <div class="giris-kart">
+    <h1>ErtuKasa</h1>
+    <p id="authSubtitle">Firmalar kendi şifreleriyle veya Google hesabıyla güvenle giriş yapabilir.</p>
+    <div id="authErr" class="giris-hata" style="margin-bottom:8px;"></div>
+
+    <div id="authFormsWrap" style="display:block;">
+      <button type="button" class="google-btn" id="googleSignInBtn" style="margin-bottom:10px;">
+        <span>Google Hesabı ile Giriş Yap</span>
+      </button>
+      <div class="giris-ayirici">VEYA FİRMA / PERSONEL GİRİŞİ</div>
+
+      <div class="giris-sekme-bar">
+        <button type="button" class="giris-sekme-btn aktif" id="tabFirmaGirisBtn">Firma Girişi</button>
+        <button type="button" class="giris-sekme-btn" id="tabYeniFirmaBtn">Yeni Firma Kaydı</button>
+      </div>
+
+      <form id="companyLoginForm" class="giris-form">
+        <div class="filtre-alan">
+          <label>Firma Kodu veya Firma Adı</label>
+          <input type="text" id="clCode" autocomplete="organization" required placeholder="Örn: firma-1 veya Yaşar">
+        </div>
+        <div class="filtre-alan">
+          <label>Kullanıcı Adı</label>
+          <input type="text" id="clUser" autocomplete="username" required placeholder="Yönetici veya personel adı">
+        </div>
+        <div class="filtre-alan">
+          <label>Şifre / PIN</label>
+          <input type="password" id="clPass" autocomplete="current-password" required placeholder="Şifrenizi girin">
+        </div>
+        <button type="submit" class="google-btn ikincil" id="clSubmitBtn">Giriş Yap</button>
+        <div style="text-align:center; margin-top:2px;">
+          <button type="button" id="forgotPassToggleBtn" style="background:none; border:none; color:#7ad7ff; font-size:12px; font-weight:600; cursor:pointer; text-decoration:underline;">Şifremi Unuttum</button>
+        </div>
+        <div id="forgotPassInfo" style="display:none; font-size:12px; line-height:1.45; color:#d7eeff; background:rgba(9, 28, 52, 0.72); border:1px solid rgba(114, 200, 255, 0.35); border-radius:7px; padding:8px 10px;">
+          <div><strong>Personel Şifresi:</strong> Firma yöneticiniz <em>Ayarlar &gt; Kullanıcı &amp; Şifreler</em> bölümünden şifrenizi yenileyebilir.</div>
+          <div style="margin-top:4px;"><strong>Ana Yönetici Şifresi:</strong> Hiçbir kaydınız silinmeden şifre sıfırlaması için program sahibine <strong>Firma Kodunuzu</strong> iletmeniz yeterlidir.</div>
+        </div>
+      </form>
+
+      <form id="companyRegisterForm" class="giris-form" style="display:none;">
+        <div class="filtre-alan">
+          <label>Firma / İşletme Adı *</label>
+          <input type="text" id="crName" required placeholder="Örn: Demir Ticaret Ltd.">
+        </div>
+        <div class="filtre-alan">
+          <label>Firma Kodu (Boş bırakılırsa otomatik oluşur)</label>
+          <input type="text" id="crCode" placeholder="Örn: demir-ticaret (girişte kullanılacak)">
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div class="filtre-alan">
+            <label>Yönetici Adı</label>
+            <input type="text" id="crAdmin" value="Yönetici">
+          </div>
+          <div class="filtre-alan">
+            <label>Yönetici Şifresi *</label>
+            <input type="password" id="crPass" required minlength="4" placeholder="En az 4 karakter">
+          </div>
+        </div>
+        <div class="filtre-alan">
+          <label>Ana Kasa Adı</label>
+          <input type="text" id="crMainReg" value="Ana Kasa">
+        </div>
+        <div style="font-size:12px; color:#244a75; background:#eef5fc; border:1px solid #bfd7ef; border-radius:6px; padding:7px 9px;">Yeni firma kayıtları <strong>14 günlük deneme</strong> ile başlar. Lisans ve süre onayı program sahibi tarafından verilir.</div>
+        <button type="submit" class="google-btn ikincil" id="crSubmitBtn">Firma Hesabı Oluştur</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="defter" id="appRoot" style="display:none;">
+  <div class="ust-sabit-komple no-print">
+    <div class="baslik">
+      <div class="baslik-sol">
+        <h1 id="headerBrand">ErtuKasa</h1>
+      </div>
+      <div class="ust-butonlar">
+        <button type="button" id="destekDonBtn" class="cikis-btn" style="display:none; background:#1565c0; border-color:#64b5f6;" title="Kendi Firmanıza Dönün">Kendi Firmama Dön</button>
+        <button type="button" id="guncelleVeriBtn" class="guncelle-btn" title="Diğer kasalardaki güncel işlemleri getir">Güncelle</button>
+        <button type="button" id="googleCikisBtn" class="cikis-btn" title="Oturumu Kapat">Çıkış</button>
+      </div>
+    </div>
+
+    <div class="sekme-cubugu" id="sekmeCubugu"></div>
+    <div class="kasa-cubugu" id="kasaCubugu"></div>
+  </div>
+
+  <div id="mainContent" class="no-print"></div>
+
+  <div class="alt-bilgi-cubugu no-print" id="footerText">
+    © 2026 ErtuKasa • Çok Firmalı Kasa ve Saha Tahsilat Defteri
+  </div>
+</div>
+
+<div id="modalContainer"></div>
+<div id="toastBox" class="toast-mesaj no-print" style="display:none;"></div>
+
+<script type="module" src="/src/app.js"></script>
+</body>
+</html>

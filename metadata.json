@@ -1,0 +1,6 @@
+{
+  "name": "KasaDefteri",
+  "description": "Basit ve anlaşılır kasa, saha tahsilat, banka ve cari bakiye takip programı.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
