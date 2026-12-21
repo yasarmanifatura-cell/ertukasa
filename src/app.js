@@ -405,16 +405,22 @@ import './client-bridge.ts';
     captureSyncSnapshots();
   }
 
-  function save(forceAll) {
-    if (!activeCompanyId || !window.ErtuCloud || (!cloudUser && !companySession)) return;
+  function save(forceAll, opts) {
+    if (!activeCompanyId || !window.ErtuCloud || (!cloudUser && !companySession)) {
+      return Promise.resolve(null);
+    }
+    var silentError = Boolean(opts && opts.silentError);
     if (companySession && companySession.role === 'saha') {
       var tStrOnly = JSON.stringify(data.kayitlar || []);
-      if (!forceAll && tStrOnly === lastSynced.transactions) return;
+      if (!forceAll && tStrOnly === lastSynced.transactions) return Promise.resolve(null);
+      var prevTxOnly = lastSynced.transactions;
       lastSynced.transactions = tStrOnly;
-      window.ErtuCloud.syncState(activeCompanyId, { kayitlar: data.kayitlar }).catch(function (err) {
+      return window.ErtuCloud.syncState(activeCompanyId, { kayitlar: data.kayitlar }).catch(function (err) {
+        if (lastSynced.transactions === tStrOnly) lastSynced.transactions = prevTxOnly;
+        if (silentError) throw err;
         toast('Kaydetme hatası: ' + (err && err.message ? err.message : 'Bağlantı sorunu'));
+        return null;
       });
-      return;
     }
 
     var sObj = buildSettingsPayload();
@@ -424,7 +430,10 @@ import './client-bridge.ts';
       if (copy.ozelOps && typeof copy.ozelOps === 'object') copy.ozelOps = Object.assign({}, copy.ozelOps);
       return copy;
     });
-    var hasPendingPins = staffClone.some(function (u) { return Boolean(u.sifre && String(u.sifre).trim()); });
+    var hasPendingPins = staffClone.some(function (u) {
+      var sp = typeof u.sifre === 'string' ? u.sifre.trim() : '';
+      return Boolean(sp && sp !== '***');
+    });
     var maskedStaff = staffClone.map(function (u) { return Object.assign({}, u, { sifre: '' }); });
     var uStr = JSON.stringify(maskedStaff);
     var kStr = JSON.stringify(data.kasalar || []);
@@ -436,22 +445,35 @@ import './client-bridge.ts';
     if (forceAll || kStr !== lastSynced.registers) payload.kasalar = data.kasalar;
     if (forceAll || tStr !== lastSynced.transactions) payload.kayitlar = data.kayitlar;
 
-    if (!Object.keys(payload).length) return;
+    if (!Object.keys(payload).length) return Promise.resolve(null);
     if (hasPendingPins && Array.isArray(data.kullanicilar)) {
       data.kullanicilar.forEach(function (u) { u.sifre = ''; });
     }
+    var prevSynced = {
+      settings: lastSynced.settings,
+      staff: lastSynced.staff,
+      registers: lastSynced.registers,
+      transactions: lastSynced.transactions
+    };
     lastSynced.settings = sStr;
     lastSynced.staff = uStr;
     lastSynced.registers = kStr;
     lastSynced.transactions = tStr;
 
-    window.ErtuCloud.syncState(activeCompanyId, payload).then(function (res) {
+    return window.ErtuCloud.syncState(activeCompanyId, payload).then(function (res) {
       if (res && Array.isArray(res.companies)) {
         cloudCompanies = res.companies;
         renderCompanyOptions();
       }
+      return res;
     }).catch(function (err) {
+      if (lastSynced.settings === sStr) lastSynced.settings = prevSynced.settings;
+      if (lastSynced.staff === uStr) lastSynced.staff = prevSynced.staff;
+      if (lastSynced.registers === kStr) lastSynced.registers = prevSynced.registers;
+      if (lastSynced.transactions === tStr) lastSynced.transactions = prevSynced.transactions;
+      if (silentError) throw err;
       toast('Kaydetme hatası: ' + (err && err.message ? err.message : 'Bağlantı sorunu'));
+      return null;
     });
   }
 
@@ -4114,7 +4136,146 @@ import './client-bridge.ts';
           try {
             var p = JSON.parse(res.target.result);
             if (!p || !Array.isArray(p.kayitlar)) { toast('Geçersiz yedek dosyası.'); return; }
-            data = normalizeData(p); save(); render(); toast('Yedek geri yüklendi.');
+            var yedekData = normalizeData(p);
+            var existingStaff = (data.kullanicilar || []).map(function (u) {
+              var copy = Object.assign({}, u, { sifre: '' });
+              if (copy.ozelOps && typeof copy.ozelOps === 'object') copy.ozelOps = Object.assign({}, copy.ozelOps);
+              return copy;
+            });
+            var currentAktifKulId = data.aktifKulId;
+            if (!Array.isArray(yedekData.kullanicilar) || !yedekData.kullanicilar.length) {
+              yedekData.kullanicilar = existingStaff;
+              yedekData.aktifKulId = currentAktifKulId;
+            }
+            if (!Array.isArray(yedekData.kasalar) || !yedekData.kasalar.length) {
+              yedekData.kasalar = (data.kasalar || []).slice();
+            }
+            if (!yedekData.kasalar.some(function (ks) { return ks.id === yedekData.aktifKasaId; })) {
+              var ilkAktif = yedekData.kasalar.find(function (ks) { return ks.aktif !== false; }) || yedekData.kasalar[0];
+              if (ilkAktif) yedekData.aktifKasaId = ilkAktif.id;
+            }
+
+            var existingIds = {};
+            existingStaff.forEach(function (u) { existingIds[u.id] = true; });
+            var gorulenId = {};
+            var temizYedekKul = [];
+            yedekData.kullanicilar.forEach(function (u) {
+              if (!u || !u.id || gorulenId[u.id]) return;
+              gorulenId[u.id] = true;
+              var copy = Object.assign({}, u);
+              if (copy.ozelOps && typeof copy.ozelOps === 'object') copy.ozelOps = Object.assign({}, copy.ozelOps);
+              var rawSif = typeof copy.sifre === 'string' ? copy.sifre.trim() : '';
+              var validSif = rawSif && rawSif !== '***' && rawSif.length >= 4 && rawSif.length <= 64 ? rawSif : '';
+              copy.sifre = existingIds[copy.id] ? '' : validSif;
+              temizYedekKul.push(copy);
+            });
+            yedekData.kullanicilar = temizYedekKul.length ? temizYedekKul : existingStaff;
+
+            var eksikSifreli = yedekData.kullanicilar.filter(function (u) {
+              return !existingIds[u.id] && !u.sifre;
+            });
+
+            function uygulaVeKaydetYedek(sonData) {
+              var prevData = data;
+              var prevSynced = {
+                settings: lastSynced.settings,
+                staff: lastSynced.staff,
+                registers: lastSynced.registers,
+                transactions: lastSynced.transactions
+              };
+              data = sonData;
+              showModal(
+                '<div class="modal-ust"><h2>Yedek Kaydediliyor</h2></div>' +
+                '<div style="padding:18px 4px; font-size:14px; color:#334155;">' +
+                'Yedek verileri sunucuya kaydediliyor (' + (sonData.kayitlar ? sonData.kayitlar.length : 0) + ' işlem). Lütfen bekleyin...</div>',
+                true
+              );
+              save(true, { silentError: true }).then(function () {
+                closeModal();
+                render();
+                toast('Yedek başarıyla kaydedildi (' + (data.kayitlar ? data.kayitlar.length : 0) + ' işlem).');
+              }).catch(function (err) {
+                data = prevData;
+                lastSynced = prevSynced;
+                render();
+                var errMsg = err && err.message ? err.message : 'Bağlantı sorunu';
+                showModal(
+                  '<div class="modal-ust"><h2>Yedek Kaydedilemedi</h2><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
+                  '<p style="font-size:14px; color:#b91c1c; margin:0 0 12px;">' + esc(errMsg) + '</p>' +
+                  '<p style="font-size:13px; color:#475569; margin:0 0 16px;">Mevcut verileriniz değiştirilmeden korundu.</p>' +
+                  '<button type="button" class="aksiyon-btn koyu" style="width:100%;" id="mTamam">Tamam</button>',
+                  true
+                );
+                var mk = document.getElementById('mKapat'); if (mk) mk.onclick = closeModal;
+                var mt = document.getElementById('mTamam'); if (mt) mt.onclick = closeModal;
+              });
+            }
+
+            if (!eksikSifreli.length) {
+              if (!yedekData.kullanicilar.some(function (u) { return u.id === yedekData.aktifKulId; })) {
+                yedekData.aktifKulId = yedekData.kullanicilar.some(function (u) { return u.id === currentAktifKulId; })
+                  ? currentAktifKulId
+                  : yedekData.kullanicilar[0].id;
+              }
+              uygulaVeKaydetYedek(yedekData);
+              return;
+            }
+
+            var isimListesi = eksikSifreli.map(function (u) {
+              return '<li>' + esc(u.ad || u.id) + ' (' + (u.rol === 'yonetici' ? 'Yönetici' : 'Saha') + ')</li>';
+            }).join('');
+            showModal(
+              '<div class="modal-ust"><h2>Yedek Kullanıcıları</h2><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
+              '<p style="font-size:13.5px; color:#334155; margin:0 0 10px;">' +
+              'Yedek dosyasında güvenlik nedeniyle şifreler saklanmadığından aşağıdaki yeni kullanıcıların şifresi boş görünüyor:</p>' +
+              '<ul style="margin:0 0 14px; padding-left:18px; font-size:13px; color:#1e293b;">' + isimListesi + '</ul>' +
+              '<button type="button" class="aksiyon-btn koyu" style="width:100%; margin-bottom:12px;" id="yedekKoruBtn">' +
+              'Kayıtları Geri Yükle (Mevcut Kullanıcıları Koru)</button>' +
+              '<div style="border-top:1px solid #cbd5e1; padding-top:12px;">' +
+              '<label for="yedekGeciciSifre" style="display:block; font-size:12.5px; font-weight:600; color:#334155; margin-bottom:6px;">' +
+              'Yeni kullanıcıları da eklemek için geçici şifre (en az 4 karakter)</label>' +
+              '<input type="password" id="yedekGeciciSifre" placeholder="En az 4 karakter geçici şifre" autocomplete="new-password" ' +
+              'style="width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid #94a3b8; border-radius:6px; font-size:14px; margin-bottom:8px;">' +
+              '<div id="yedekSifreHata" style="display:none; font-size:12.5px; color:#b91c1c; margin-bottom:8px;"></div>' +
+              '<div style="display:flex; gap:8px;">' +
+              '<button type="button" class="aksiyon-btn" style="flex:1;" id="yedekEkleBtn">Kullanıcıları da Ekle ve Geri Yükle</button>' +
+              '<button type="button" class="aksiyon-btn" id="mIptal">Vazgeç</button>' +
+              '</div></div>',
+              true
+            );
+            var mkEl = document.getElementById('mKapat'); if (mkEl) mkEl.onclick = closeModal;
+            var miEl = document.getElementById('mIptal'); if (miEl) miEl.onclick = closeModal;
+            var koruBtn = document.getElementById('yedekKoruBtn');
+            if (koruBtn) koruBtn.onclick = function () {
+              yedekData.kullanicilar = existingStaff;
+              yedekData.aktifKulId = currentAktifKulId;
+              uygulaVeKaydetYedek(yedekData);
+            };
+            var ekleBtn = document.getElementById('yedekEkleBtn');
+            if (ekleBtn) ekleBtn.onclick = function () {
+              var sInp = document.getElementById('yedekGeciciSifre');
+              var hataEl = document.getElementById('yedekSifreHata');
+              var gecici = sInp ? sInp.value.trim() : '';
+              if (gecici.length < 4 || gecici.length > 64) {
+                if (hataEl) {
+                  hataEl.textContent = 'Geçici şifre en az 4, en fazla 64 karakter olmalıdır.';
+                  hataEl.style.display = 'block';
+                }
+                return;
+              }
+              var eksikMap = {};
+              eksikSifreli.forEach(function (u) { eksikMap[u.id] = true; });
+              yedekData.kullanicilar = yedekData.kullanicilar.map(function (u) {
+                if (eksikMap[u.id]) return Object.assign({}, u, { sifre: gecici });
+                return u;
+              });
+              if (!yedekData.kullanicilar.some(function (u) { return u.id === yedekData.aktifKulId; })) {
+                yedekData.aktifKulId = yedekData.kullanicilar.some(function (u) { return u.id === currentAktifKulId; })
+                  ? currentAktifKulId
+                  : yedekData.kullanicilar[0].id;
+              }
+              uygulaVeKaydetYedek(yedekData);
+            };
           } catch (e) { toast('Yedek okunamadı.'); }
         };
         r.readAsText(f); ev.target.value = '';
