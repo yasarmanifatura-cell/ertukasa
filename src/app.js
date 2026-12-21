@@ -64,6 +64,14 @@ import './client-bridge.ts';
     var p = iso.split('-');
     return p[2] + '.' + p[1] + '.' + p[0];
   }
+  function kayitSaat(k) {
+    if (!k) return '';
+    var ts = Number(k.id);
+    if (!isFinite(ts) || ts < 946684800000 || ts > 4102444800000) return '';
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
   function paraFormat(v) {
     return Number(v || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
@@ -252,6 +260,7 @@ import './client-bridge.ts';
     kaynakKasa: 'ana',
     hedefKasa: 'kasa_19',
     aciklama: '',
+    aciklamaNot: '',
     tutar: '',
     bakiyeDuzeltKesinti: '',
     fotolar: [],
@@ -303,6 +312,7 @@ import './client-bridge.ts';
     ui.duzId = null;
     ui.kasalarAcik = false;
     ui.aciklama = '';
+    ui.aciklamaNot = '';
     ui.tutar = '';
     ui.bakiyeDuzeltKesinti = '';
     ui.banka = '';
@@ -793,6 +803,20 @@ import './client-bridge.ts';
     return Boolean(erisIds.indexOf(k.kasaId) !== -1 && k.olusturanId === aktifKul().id && (!transferMi(k) || isKulOpEnabled(aktifKul(), 'kasa-transferi')));
   }
 
+  function aciklamaAyir(raw) {
+    var s = String(raw || '').trim();
+    if (!s || s === '-') return { ad: '', not: '' };
+    var idx = s.indexOf(' · ');
+    if (idx === -1) return { ad: s, not: '' };
+    return { ad: s.slice(0, idx).trim(), not: s.slice(idx + 3).trim() };
+  }
+  function aciklamaBirlestir(ad, not) {
+    var a = String(ad || '').trim();
+    var n = String(not || '').trim();
+    if (a && n) return a + ' · ' + n;
+    return a || n || '';
+  }
+
   function oneriler(metaDahil) {
     var freq = {}, labelMap = {}, tumK = kulTumKasalarYetkili(), erisIds = yetkiliKasaIdleri();
     var ekle = function (s, weight) {
@@ -804,8 +828,13 @@ import './client-bridge.ts';
     };
     data.kayitlar.forEach(function (k) {
       if (!tumK && erisIds.indexOf(k.kasaId) === -1) return;
-      ekle(k.aciklama, 2);
-      if (metaDahil) { if (k.banka) ekle(k.banka, 1); if (k.olusturanAd) ekle(k.olusturanAd, 1); }
+      var temizAd = aciklamaAyir(k.aciklama).ad;
+      ekle(metaDahil ? k.aciklama : temizAd, 2);
+      if (metaDahil) {
+        if (temizAd && temizAd !== k.aciklama) ekle(temizAd, 1);
+        if (k.banka) ekle(k.banka, 1);
+        if (k.olusturanAd) ekle(k.olusturanAd, 1);
+      }
     });
     cariListesi().forEach(function (c) {
       ekle(c.ad, 3);
@@ -918,8 +947,10 @@ import './client-bridge.ts';
       var secili = ui.seciliKayitId === k.id;
       var fotoBtn = (k.fotolar && k.fotolar.length) ? '<button type="button" class="foto-rozet-btn" data-makbuz="' + k.id + '">' + k.fotolar.length + ' Makbuz</button>' : '';
       var devirRoz = (kasaRozet && k.teslimEdildi && !transferMi(k)) ? '<span class="kasa-rozet" style="background:#e8f2fd; color:#1558a8; border-color:#b7d4ef;">Devredildi</span>' : '';
+      var saat = kayitSaat(k);
+      var saatHtml = saat ? '<div style="font-size:11px; color:#5a7593; font-weight:600; margin-top:2px;" title="Kayıt saati: ' + saat + '">' + saat + '</div>' : '';
       return '<tr class="kayit-satir' + (islendi ? ' islendi-satir' : '') + (secili ? ' secili-satir' : '') + '" data-satir-id="' + k.id + '">' +
-        '<td style="white-space:nowrap;">' + tarihTr(k.tarih) + '</td>' +
+        '<td style="white-space:nowrap;">' + tarihTr(k.tarih) + saatHtml + '</td>' +
         '<td><span class="etiket ' + m.et + '">' + esc(k.ad) + '</span>' + (kasaRozet ? '<span class="kasa-rozet">' + esc(kasaAd(k.kasaId)) + '</span>' : '') + devirRoz + '</td>' +
         '<td><span class="acan-rozet">' + esc(k.olusturanAd) + '</span>' + m.bankaHtml + '<span class="aciklama-metin">' + esc(k.aciklama || '-') + '</span>' + fotoBtn + '</td>' +
         '<td class="' + m.tu + '">' + m.s + ' ' + paraFormat(k.tutar) + '</td>' +
@@ -940,9 +971,10 @@ import './client-bridge.ts';
       var yetkili = kayitYetkili(k);
       var seciliM = ui.seciliKayitId === k.id;
       var devirRozM = (kasaRozet && k.teslimEdildi && !transferMi(k)) ? '<span class="kasa-rozet" style="background:#e8f2fd; color:#1558a8; border-color:#b7d4ef;">Devredildi</span>' : '';
+      var saatM = kayitSaat(k);
       return '<div class="mobil-kart' + (seciliM ? ' secili-kart' : '') + '" data-satir-id="' + k.id + '">' +
         '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;">' +
-          '<div><span style="font-size:11.5px; color:#4f6a87; font-weight:bold;">' + tarihTr(k.tarih) + '</span> <span class="etiket ' + m.et + '">' + esc(k.ad) + '</span>' + (kasaRozet ? '<span class="kasa-rozet">' + esc(kasaAd(k.kasaId)) + '</span>' : '') + devirRozM + '</div>' +
+          '<div><span style="font-size:11.5px; color:#4f6a87; font-weight:bold;">' + tarihTr(k.tarih) + (saatM ? ' ' + saatM : '') + '</span> <span class="etiket ' + m.et + '">' + esc(k.ad) + '</span>' + (kasaRozet ? '<span class="kasa-rozet">' + esc(kasaAd(k.kasaId)) + '</span>' : '') + devirRozM + '</div>' +
           '<div class="' + m.tu + '" style="font-size:15px;">' + m.s + ' ' + paraFormat(k.tutar) + '</div>' +
         '</div>' +
         '<div style="font-size:13.5px;"><span class="acan-rozet">' + esc(k.olusturanAd) + '</span>' + m.bankaHtml + '<span class="aciklama-metin">' + esc(k.aciklama || '-') + '</span></div>' +
@@ -956,7 +988,7 @@ import './client-bridge.ts';
 
     var kutuW = kAdet === 1 ? 52 : (kAdet === 2 ? 74 : 95);
     return '<div class="tablo-sarmal"><table><thead><tr>' +
-      '<th style="width:105px;">Tarih</th><th style="width:285px; min-width:265px;">İşlem Türü</th><th>Açıklama</th><th style="text-align:right; width:145px;">Tutar</th>' +
+      '<th style="width:105px;">Tarih / Saat</th><th style="width:285px; min-width:265px;">İşlem Türü</th><th>Açıklama</th><th style="text-align:right; width:145px;">Tutar</th>' +
       (kutuAcik ? '<th style="width:' + kutuW + 'px; text-align:center;">' + kAdet + ' Kutu</th>' : '') +
       '<th style="width:185px; text-align:center;">İşlem</th>' +
       '</tr></thead><tbody>' + trs + '</tbody>' + (opts.tfoot || '') + '</table></div>' +
@@ -1159,7 +1191,8 @@ import './client-bridge.ts';
                 '<input type="date" id="fTarih" value="' + esc(ui.tarih) + '">' +
                 hesapHtml +
               '</div>' +
-              '<div class="ac-wrap"><input type="text" id="fAciklama" value="' + esc(ui.aciklama) + '" autocomplete="off" placeholder="' + (duzeltMod ? 'Düzeltme notu (Opsiyonel: Banka kesintisi, unutulan işlem vb.)...' : 'Açıklama (Müşteri adı - min 3 harf, ATM makbuzu vb.)...') + '"><ul id="fAciklamaAc" class="ac-list" style="display:none;"></ul></div>' +
+              '<div class="ac-wrap"><input type="text" id="fAciklama" value="' + esc(ui.aciklama) + '" autocomplete="off" placeholder="' + (duzeltMod ? 'İsim / Banka notu (opsiyonel)...' : 'İsim / Cari (min 3 harf)...') + '"><ul id="fAciklamaAc" class="ac-list" style="display:none;"></ul></div>' +
+              '<input type="text" id="fAciklamaNot" class="aciklama-not-inp" value="' + esc(ui.aciklamaNot || '') + '" autocomplete="off" placeholder="' + (duzeltMod ? 'Ek açıklama (opsiyonel)...' : 'Açıklama / Not (opsiyonel)...') + '">' +
               '<input type="text" id="fTutar" style="width:' + (duzeltMod ? '175px' : '135px') + '; font-weight:bold; text-align:right;" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="' + esc(ui.tutar) + '" placeholder="' + (duzeltMod ? 'Güncel Bakiye' : 'Tutar') + '">' +
               '<div class="satir-ici-makbuz">' +
                 '<label class="foto-sec-btn" title="Kamera">Kamera<input type="file" id="fCamInp" accept="image/*" capture="environment" multiple style="display:none;"></label>' +
@@ -1264,7 +1297,7 @@ import './client-bridge.ts';
         if (kutuF === 'k_dolu' && !b.k) return false;
       }
       if (kelimeler.length) {
-        var metin = [k.id, k.tarih, tarihTr(k.tarih), k.ad, kasaAd(k.kasaId), k.banka || '', k.hedefBanka || '', k.aciklama || '', k.olusturanAd || '', k.tutar].join(' ').toLocaleLowerCase('tr');
+        var metin = [k.id, k.tarih, tarihTr(k.tarih), kayitSaat(k), k.ad, kasaAd(k.kasaId), k.banka || '', k.hedefBanka || '', k.aciklama || '', k.olusturanAd || '', k.tutar].join(' ').toLocaleLowerCase('tr');
         return kelimeler.every(function (w) { return metin.indexOf(w) !== -1; });
       }
       return true;
@@ -3459,7 +3492,9 @@ import './client-bridge.ts';
         if (!k || !kayitYetkili(k)) return;
         ui.duzId = k.id;
         ui.tarih = k.tarih; ui.banka = k.banka || ''; ui.hedefBanka = k.hedefBanka || '';
-        ui.aciklama = k.aciklama === '-' ? '' : k.aciklama;
+        var ayrDuz = aciklamaAyir(k.aciklama);
+        ui.aciklama = ayrDuz.ad;
+        ui.aciklamaNot = ayrDuz.not;
         ui.fotolar = (k.fotolar || []).slice(); ui.hata = ''; ui.bakiyeDuzeltKesinti = '';
         if (transferMi(k)) {
           ui.kat = 'kasa'; ui.opId = 'kasa-transferi';
@@ -3601,6 +3636,10 @@ import './client-bridge.ts';
         var t = document.getElementById('fTutar'); if (t) t.focus();
       }, { renderItem: cariOneriItemHtml });
       guncelleCariIpucuAlani(ui.aciklama);
+      var fNot = document.getElementById('fAciklamaNot');
+      if (fNot) {
+        fNot.oninput = function () { ui.aciklamaNot = fNot.value; };
+      }
       var ft = document.getElementById('fTutar');
       if (ft) {
         ft.dataset.sonDeger = ft.value;
@@ -3624,7 +3663,7 @@ import './client-bridge.ts';
       });
 
       var diBtn = document.getElementById('duzIptalBtn');
-      if (diBtn) diBtn.onclick = function () { ui.duzId = null; ui.aciklama = ''; ui.tutar = ''; ui.bakiyeDuzeltKesinti = ''; ui.fotolar = []; ui.hata = ''; render(); };
+      if (diBtn) diBtn.onclick = function () { ui.duzId = null; ui.aciklama = ''; ui.aciklamaNot = ''; ui.tutar = ''; ui.bakiyeDuzeltKesinti = ''; ui.fotolar = []; ui.hata = ''; render(); };
       var fBtn = document.getElementById('filtreBtn');
       if (fBtn) fBtn.onclick = function () { ui.sadeceIslenmeyen = !ui.sadeceIslenmeyen; ui.islemLimit = SAYFA_BOYUTU; render(); };
       document.querySelectorAll('[data-daha-fazla^="islem:"]').forEach(function (b) {
@@ -3639,7 +3678,10 @@ import './client-bridge.ts';
         var op = OPERATIONS.find(function (o) { return o.id === ui.opId; });
         var tarih = document.getElementById('fTarih').value;
         var tutar = parseTutar(document.getElementById('fTutar').value);
-        var aciklama = document.getElementById('fAciklama').value.trim();
+        var aciklamaAd = document.getElementById('fAciklama').value.trim();
+        var fNotEl = document.getElementById('fAciklamaNot');
+        var aciklamaNot = fNotEl ? fNotEl.value.trim() : '';
+        var aciklama = aciklamaBirlestir(aciklamaAd, aciklamaNot);
         var banka = (op.bank !== 'hayir' && op.bank !== 'kasa' && document.getElementById('fBanka')) ? document.getElementById('fBanka').value : '';
         var hBanka = (op.bank === 'cift' && document.getElementById('fHedefBanka')) ? document.getElementById('fHedefBanka').value : '';
 
@@ -3707,7 +3749,7 @@ import './client-bridge.ts';
                 ? (banka + ' bakiyesi düzeltildi ve fark Banka Kesintilerine gider işlendi.')
                 : (banka + ' bakiyesi ' + paraFormat(tutar) + ' olarak düzeltildi.'));
             }
-            ui.aciklama = ''; ui.tutar = ''; ui.bakiyeDuzeltKesinti = ''; ui.banka = ''; ui.hedefBanka = ''; ui.fotolar = []; ui.hata = ''; ui.seciliKayitId = null;
+            ui.aciklama = ''; ui.aciklamaNot = ''; ui.tutar = ''; ui.bakiyeDuzeltKesinti = ''; ui.banka = ''; ui.hedefBanka = ''; ui.fotolar = []; ui.hata = ''; ui.seciliKayitId = null;
             save(); render();
             if (sonraYazdir && bdYazdirId) makbuzAc(bdYazdirId);
           };
@@ -3791,7 +3833,7 @@ import './client-bridge.ts';
             toast(op.name + ' kaydedildi.');
           }
         }
-        ui.aciklama = ''; ui.tutar = ''; ui.bakiyeDuzeltKesinti = ''; ui.banka = ''; ui.hedefBanka = ''; ui.fotolar = []; ui.hata = ''; ui.seciliKayitId = null;
+        ui.aciklama = ''; ui.aciklamaNot = ''; ui.tutar = ''; ui.bakiyeDuzeltKesinti = ''; ui.banka = ''; ui.hedefBanka = ''; ui.fotolar = []; ui.hata = ''; ui.seciliKayitId = null;
         save(); render();
         if (sonraYazdir && yazdirId) makbuzAc(yazdirId);
       };

@@ -48,4 +48,42 @@ export const createPool = () => {
 };
 
 const pool = createPool();
-export const db = drizzle(pool, { schema });
+export let db = drizzle(pool, { schema });
+
+export async function ensureDbConnection(): Promise<void> {
+  const databaseUrl = process.env['DATABASE_URL']?.trim();
+  const hasSqlHost = Boolean(
+    process.env['SQL_HOST']?.trim() &&
+      process.env['SQL_USER']?.trim() &&
+      process.env['SQL_DB_NAME']?.trim(),
+  );
+  if (!databaseUrl || !hasSqlHost) return;
+
+  try {
+    await global._postgresPool!.query('SELECT 1');
+  } catch (err: unknown) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    console.warn(
+      `DATABASE_URL connection failed (${code || 'error'}); falling back to built-in SQL_HOST database.`,
+    );
+    const oldPool = global._postgresPool;
+    const fallbackPool = new Pool({
+      host: process.env['SQL_HOST'],
+      user: process.env['SQL_USER'],
+      password: process.env['SQL_PASSWORD'],
+      database: process.env['SQL_DB_NAME'],
+      ssl: shouldUseSsl(undefined) ? { rejectUnauthorized: false } : false,
+      max: 10,
+      connectionTimeoutMillis: 15000,
+    });
+    fallbackPool.on('error', (e) => {
+      console.error('Unexpected error on idle SQL pool client:', e);
+    });
+    global._postgresPool = fallbackPool;
+    db = drizzle(fallbackPool, { schema });
+    if (oldPool) oldPool.end().catch(() => undefined);
+  }
+}

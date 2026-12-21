@@ -4,6 +4,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { signSessionToken, verifySessionToken } from './src/lib/auth-tokens.ts';
+import { ensureDbConnection } from './src/db/index.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   authenticateCompanyStaff,
@@ -891,6 +892,7 @@ app.delete(
 );
 
 async function startServer() {
+  await ensureDbConnection();
   const port = Number(process.env['PORT']) || 3000;
   if (process.env['NODE_ENV'] !== 'production') {
     const { createServer } = await import('vite');
