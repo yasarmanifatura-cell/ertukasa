@@ -2773,7 +2773,7 @@ import './client-bridge.ts';
         '<div class="filtre-panel"><div class="filtre-satiri">' +
           '<div class="filtre-alan" style="flex:1;"><label>Ad Soyad</label><input type="text" id="ykAd" value="' + esc(duzKul ? duzKul.ad : '') + '" placeholder="Örn: Mustafa"></div>' +
           '<div class="filtre-alan"><label>Rol</label><select id="ykRol"' + (duzKul && (duzKul.id === data.aktifKulId || isAnaYonetici(duzKul)) ? ' disabled' : '') + '><option value="saha"' + (duzKul && duzKul.rol === 'saha' ? ' selected' : '') + '>Saha Personeli</option><option value="yonetici"' + (duzKul && duzKul.rol === 'yonetici' ? ' selected' : '') + '>Yönetici</option></select></div>' +
-          '<div class="filtre-alan"><label>' + (duzKul ? 'Yeni Şifre (Opsiyonel)' : 'Şifre (En az 4 hane)') + '</label><input type="password" id="ykSif" value="" autocomplete="new-password" placeholder="' + (duzKul ? 'Boşsa değişmez' : 'En az 4 karakter') + '" style="width:140px;"></div>' +
+          '<div class="filtre-alan"><label>' + (duzKul ? 'Yeni Şifre (Opsiyonel)' : 'Şifre (En az 4 hane)') + '</label><div style="display:flex; gap:6px; align-items:stretch;"><input type="password" id="ykSif" value="" autocomplete="new-password" placeholder="' + (duzKul ? 'Boşsa değişmez' : 'En az 4 karakter') + '" style="width:140px;"><button type="button" class="aksiyon-btn" id="ykSifGoster" style="padding:0 10px; font-size:12px; white-space:nowrap;">Göster</button></div></div>' +
           '<button type="button" class="aksiyon-btn koyu" id="ykEkle">' + (duzKul ? 'Güncelle' : '+ Ekle') + '</button>' +
           (duzKul ? '<button type="button" class="aksiyon-btn" id="ykIptal">İptal</button>' : '') +
         '</div></div>' +
@@ -2782,6 +2782,14 @@ import './client-bridge.ts';
         Boolean(keepScroll)
       );
       document.getElementById('mKapat').onclick = closeModal;
+      var ykSifGosterBtn = document.getElementById('ykSifGoster');
+      if (ykSifGosterBtn) ykSifGosterBtn.onclick = function () {
+        var inp = document.getElementById('ykSif');
+        if (!inp) return;
+        var goster = inp.type === 'password';
+        inp.type = goster ? 'text' : 'password';
+        ykSifGosterBtn.textContent = goster ? 'Gizle' : 'Göster';
+      };
       document.getElementById('ykEkle').onclick = function () {
         var ad = document.getElementById('ykAd').value.trim();
         var rol = document.getElementById('ykRol').value;
@@ -4234,8 +4242,11 @@ import './client-bridge.ts';
               '<div style="border-top:1px solid #cbd5e1; padding-top:12px;">' +
               '<label for="yedekGeciciSifre" style="display:block; font-size:12.5px; font-weight:600; color:#334155; margin-bottom:6px;">' +
               'Yeni kullanıcıları da eklemek için geçici şifre (en az 4 karakter)</label>' +
+              '<div style="display:flex; gap:6px; align-items:stretch; margin-bottom:8px;">' +
               '<input type="password" id="yedekGeciciSifre" placeholder="En az 4 karakter geçici şifre" autocomplete="new-password" ' +
-              'style="width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid #94a3b8; border-radius:6px; font-size:14px; margin-bottom:8px;">' +
+              'style="flex:1; min-width:0; box-sizing:border-box; padding:9px 10px; border:1px solid #94a3b8; border-radius:6px; font-size:14px;">' +
+              '<button type="button" class="aksiyon-btn" id="yedekSifreGoster" style="padding:0 12px; font-size:12.5px; white-space:nowrap;">Göster</button>' +
+              '</div>' +
               '<div id="yedekSifreHata" style="display:none; font-size:12.5px; color:#b91c1c; margin-bottom:8px;"></div>' +
               '<div style="display:flex; gap:8px;">' +
               '<button type="button" class="aksiyon-btn" style="flex:1;" id="yedekEkleBtn">Kullanıcıları da Ekle ve Geri Yükle</button>' +
@@ -4245,6 +4256,14 @@ import './client-bridge.ts';
             );
             var mkEl = document.getElementById('mKapat'); if (mkEl) mkEl.onclick = closeModal;
             var miEl = document.getElementById('mIptal'); if (miEl) miEl.onclick = closeModal;
+            var yedekGosterBtn = document.getElementById('yedekSifreGoster');
+            if (yedekGosterBtn) yedekGosterBtn.onclick = function () {
+              var sInp = document.getElementById('yedekGeciciSifre');
+              if (!sInp) return;
+              var goster = sInp.type === 'password';
+              sInp.type = goster ? 'text' : 'password';
+              yedekGosterBtn.textContent = goster ? 'Gizle' : 'Göster';
+            };
             var koruBtn = document.getElementById('yedekKoruBtn');
             if (koruBtn) koruBtn.onclick = function () {
               yedekData.kullanicilar = existingStaff;
