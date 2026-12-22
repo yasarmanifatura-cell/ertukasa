@@ -115,7 +115,7 @@ export class ForbiddenAccessError extends Error {
 
 const DEFAULT_TRIAL_DAYS = Math.max(
   1,
-  Number.parseInt(process.env['DEFAULT_TRIAL_DAYS'] || '14', 10) || 14,
+  Number.parseInt(process.env['DEFAULT_TRIAL_DAYS'] || '60', 10) || 60,
 );
 
 export function evaluateLicenseAccess(company: {

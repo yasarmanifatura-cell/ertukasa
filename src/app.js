@@ -3086,7 +3086,7 @@ import './client-bridge.ts';
         '<div class="filtre-alan"><label>Firma / İşletme Adı *</label><input type="text" id="yfAd" required placeholder="Örn: ABC Tekstil Ltd. Şti."></div>' +
         '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">' +
           '<div class="filtre-alan"><label>Lisans Türü</label><select id="yfLisans"><option value="active">Aktif Lisans (Süresiz)</option><option value="trial">Deneme Süresi</option></select></div>' +
-          '<div class="filtre-alan"><label>Süre (Gün — Deneme ise)</label><input type="number" id="yfGun" min="1" value="14"></div>' +
+          '<div class="filtre-alan"><label>Süre (Gün — Deneme ise)</label><input type="number" id="yfGun" min="1" value="60"></div>' +
         '</div>' +
         '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">' +
           '<div class="filtre-alan"><label>Ana Kasa Adı</label><input type="text" id="yfAnaKasa" value="Ana Kasa"></div>' +
@@ -3113,7 +3113,7 @@ import './client-bridge.ts';
       var name = document.getElementById('yfAd').value.trim();
       if (!name) { document.getElementById('yfHata').textContent = 'Firma adı girin.'; return; }
       var licType = document.getElementById('yfLisans').value;
-      var trialDays = licType === 'trial' ? (Number(document.getElementById('yfGun').value) || 14) : null;
+      var trialDays = licType === 'trial' ? (Number(document.getElementById('yfGun').value) || 60) : null;
       var btn = document.getElementById('yfKaydetBtn');
       btn.disabled = true;
       btn.textContent = 'Oluşturuluyor...';
