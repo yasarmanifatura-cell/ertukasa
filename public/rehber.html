@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ErtuKasa Kullanım Rehberi ve Özellikler — Kasa ve Saha Tahsilat Programı</title>
+<meta name="description" content="ErtuKasa (Ertu Kasa) kullanım rehberi: çoklu kasa yönetimi, saha tahsilat, banka hareketleri, cari bakiye aktarma, makbuz yazdırma ve yedekleme adımları.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://ertukasa.com.tr/rehber.html">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="tr_TR">
+<meta property="og:site_name" content="ErtuKasa">
+<meta property="og:url" content="https://ertukasa.com.tr/rehber.html">
+<meta property="og:title" content="ErtuKasa Kullanım Rehberi ve Tüm Özellikler">
+<meta property="og:description" content="ErtuKasa ile günlük kasa defteri, saha tahsilat, banka bakiyesi, cari takibi ve yetkilendirme nasıl kullanılır? Adım adım anlatım.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ErtuKasa Kullanım Rehberi ve Tüm Özellikler">
+<meta name="twitter:description" content="ErtuKasa ile günlük kasa defteri, saha tahsilat, banka bakiyesi, cari takibi ve yetkilendirme nasıl kullanılır?">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "ErtuKasa telefondan ve bilgisayardan birlikte kullanılabilir mi?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Evet. ErtuKasa tarayıcı üzerinden çalışır; kurulum gerektirmeden telefon, tablet ve bilgisayardan aynı verilerle anlık takip yapılabilir."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Saha personelinin yetkileri kısıtlanabilir mi?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Evet. Yönetici her kullanıcı için ayrı kasa, işlem türü, arama, bakiye ve cari listesi yetkisi tanımlayabilir."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Kayıtlar yedeklenebilir veya Excel'e aktarılabilir mi?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Evet. Ayarlar bölümünden tüm kayıtlar CSV (Excel) olarak indirilebilir veya tam JSON yedeği alınıp geri yüklenebilir."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Şifre unutulduğunda kayıtlar silinir mi?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Hayır. Personel şifresi firma yöneticisi tarafından, ana yönetici şifresi ise program sahibi tarafından hiçbir kayıt silinmeden yenilenebilir."
+      }
+    }
+  ]
+}
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    color: #0e2239; background: #072654; line-height: 1.6;
+    padding-bottom: calc(38px + env(safe-area-inset-bottom, 0px));
+    min-height: 100dvh; position: relative;
+  }
+  .sayfa-bg-img {
+    position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    z-index: 0; pointer-events: none; filter: contrast(1.04) saturate(1.08);
+  }
+  .sayfa-bg-scrim {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(180deg, rgba(6, 26, 56, 0.56) 0%, rgba(7, 32, 68, 0.42) 48%, rgba(6, 26, 56, 0.62) 100%);
+  }
+  a { color: #1558a8; }
+  .ust {
+    position: relative; z-index: 2;
+    background: transparent;
+    color: #fff; padding: 20px 24px 36px;
+  }
+  .ust-ic { max-width: 1040px; margin: 0 auto; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding-bottom: 30px; flex-wrap: wrap;
+  }
+  .marka {
+    color: #fff; font-size: 20px; font-weight: 700; text-decoration: none;
+    letter-spacing: -0.01em; text-shadow: 0 1px 10px rgba(4, 20, 44, 0.55);
+  }
+  .nav { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .nav a {
+    color: rgba(255, 255, 255, 0.94); font-size: 13.5px; font-weight: 600;
+    text-decoration: none; border-bottom: 1.5px solid transparent; padding-bottom: 2px;
+    text-shadow: 0 1px 8px rgba(4, 20, 44, 0.5);
+  }
+  .nav a:hover { border-bottom-color: #fff; }
+  .nav a.giris-cta {
+    background: rgba(255, 255, 255, 0.95); color: #123861; padding: 8px 16px;
+    border-radius: 7px; border-bottom: none; text-shadow: none;
+    box-shadow: 0 6px 18px rgba(4, 20, 44, 0.24);
+  }
+  .nav a.giris-cta:hover { background: #fff; }
+  .hero-kicker {
+    margin: 0 0 8px; font-size: 12.5px; font-weight: 600;
+    color: rgba(226, 240, 255, 0.95); text-shadow: 0 1px 8px rgba(4, 20, 44, 0.6);
+  }
+  .ust h1 {
+    margin: 0 0 12px; font-size: clamp(26px, 3.4vw, 38px); line-height: 1.18;
+    font-weight: 700; max-width: 720px; text-shadow: 0 2px 16px rgba(4, 20, 44, 0.55);
+  }
+  .ust p.ozet {
+    margin: 0; font-size: 15.5px; line-height: 1.6; color: rgba(242, 248, 255, 0.96);
+    max-width: 680px; text-shadow: 0 1px 12px rgba(4, 20, 44, 0.55);
+  }
+
+  main { position: relative; z-index: 2; max-width: 1040px; margin: 0 auto; padding: 14px 24px 42px; }
+  section { margin-bottom: 38px; }
+  section h2 {
+    margin: 0 0 14px; font-size: 22px; font-weight: 700; color: #fff;
+    padding-bottom: 8px; border-bottom: 1.5px solid rgba(255, 255, 255, 0.36);
+    text-shadow: 0 1px 12px rgba(4, 20, 44, 0.55);
+  }
+  .giris-not {
+    margin: 0 0 18px; font-size: 14.5px; color: rgba(238, 246, 255, 0.96); max-width: 780px;
+    text-shadow: 0 1px 10px rgba(4, 20, 44, 0.55);
+  }
+
+  .adim-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+  .adim-kart {
+    background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.78); border-radius: 10px; padding: 18px 20px;
+    box-shadow: 0 8px 24px rgba(4, 24, 56, 0.18);
+  }
+  .adim-no { font-size: 12px; font-weight: 700; color: #1558a8; margin-bottom: 6px; letter-spacing: 0.02em; }
+  .adim-kart h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: #0e2239; }
+  .adim-kart p { margin: 0; font-size: 13.8px; color: #2b4766; }
+
+  .ozellik-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+  .ozellik-kart {
+    background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.78); border-radius: 10px; padding: 18px 20px;
+    box-shadow: 0 8px 24px rgba(4, 24, 56, 0.16);
+  }
+  .ozellik-kart h3 { margin: 0 0 7px; font-size: 15.5px; font-weight: 700; color: #123861; }
+  .ozellik-kart p { margin: 0; font-size: 13.6px; color: #2b4766; }
+
+  .sss-liste { display: flex; flex-direction: column; gap: 12px; }
+  .sss-kart {
+    background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.78); border-radius: 10px; padding: 15px 18px;
+    box-shadow: 0 8px 22px rgba(4, 24, 56, 0.15);
+  }
+  .sss-kart h3 { margin: 0 0 5px; font-size: 15px; font-weight: 700; color: #0e2239; }
+  .sss-kart p { margin: 0; font-size: 13.6px; color: #2b4766; }
+
+  .alt-cta {
+    background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.85); border-radius: 12px;
+    padding: 24px; display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; flex-wrap: wrap; box-shadow: 0 12px 30px rgba(4, 24, 56, 0.22);
+  }
+  .alt-cta h2 { margin: 0 0 4px; font-size: 18px; border: none; padding: 0; color: #0e2239; text-shadow: none; }
+  .alt-cta p { margin: 0; font-size: 13.8px; color: #314e6c; }
+  .cta-btn {
+    display: inline-flex; align-items: center; padding: 11px 20px; border-radius: 7px;
+    background: #1565c0; color: #fff; font-size: 14px; font-weight: 700; text-decoration: none;
+  }
+  .cta-btn:hover { background: #0f4c92; }
+
+  footer.rehber-alt {
+    position: relative; z-index: 2;
+    border-top: 1px solid rgba(255, 255, 255, 0.22); padding: 16px 24px 20px; text-align: center;
+    font-size: 12.5px; color: rgba(235, 245, 255, 0.92); background: transparent;
+    text-shadow: 0 1px 6px rgba(4, 20, 44, 0.55);
+  }
+  footer.rehber-alt a { color: #fff; }
+  .sabit-alt-serit {
+    position: fixed; left: 0; right: 0; bottom: 0; width: 100%; z-index: 950;
+    padding: 7px 12px calc(7px + env(safe-area-inset-bottom, 0px)) 12px;
+    background: linear-gradient(90deg, #041838 0%, #072654 50%, #041838 100%);
+    color: #e8f3ff; border-top: 1px solid rgba(72, 162, 240, 0.38);
+    box-shadow: 0 -2px 12px rgba(4, 24, 56, 0.28);
+    text-align: center; font-size: 11.5px; font-weight: 500; letter-spacing: 0.015em; line-height: 1.3;
+  }
+  @media (max-width: 720px) {
+    .adim-grid, .ozellik-grid { grid-template-columns: 1fr; }
+    .ust { padding: 16px 16px 34px; }
+    main { padding: 26px 16px 42px; }
+  }
+</style>
+</head>
+<body>
+  <img src="/assets/ertukasa-bg.jpg" alt="ErtuKasa Arka Plan" class="sayfa-bg-img" onerror="this.style.display='none'">
+  <div class="sayfa-bg-scrim"></div>
+  <header class="ust">
+    <div class="ust-ic">
+      <div class="topbar">
+        <a href="/" class="marka">ErtuKasa</a>
+        <nav class="nav" aria-label="Rehber menüsü">
+          <a href="#baslangic">Başlangıç</a>
+          <a href="#moduller">Özellikler</a>
+          <a href="#sss">Sık Sorulanlar</a>
+          <a href="/" class="giris-cta">Giriş Yap</a>
+        </nav>
+      </div>
+      <p class="hero-kicker">Kullanım Rehberi · ertukasa.com.tr</p>
+      <h1>ErtuKasa (Ertu Kasa) ile kasa, saha tahsilat ve cari yönetimi</h1>
+      <p class="ozet">İşletmenizin günlük nakit, visa, havale, çek/senet, gider ve banka hareketlerini tek ekrandan sade ve kontrollü şekilde takip etmek için bilmeniz gereken tüm adımlar ve modüller bu sayfada yer alır.</p>
+    </div>
+  </header>
+
+  <main>
+    <section id="baslangic">
+      <h2>4 Adımda Başlangıç</h2>
+      <p class="giris-not">ErtuKasa kurulum gerektirmez. Tarayıcınızdan açıp birkaç dakika içinde firmanızı kullanmaya başlayabilirsiniz.</p>
+      <div class="adim-grid">
+        <article class="adim-kart">
+          <div class="adim-no">01. Firma Oluşturma</div>
+          <h3>Hesabınızı açın</h3>
+          <p>Giriş ekranındaki <strong>Yeni Firma Kaydı</strong> sekmesinden işletme adınızı, firma kodunuzu ve yönetici şifrenizi belirleyerek başlayın veya Google hesabınızla giriş yapın.</p>
+        </article>
+        <article class="adim-kart">
+          <div class="adim-no">02. Kasa ve Personel</div>
+          <h3>Kasaları ve yetkileri tanımlayın</h3>
+          <p>Ayarlar bölümünden ana kasa ve saha personeli kasalarını ekleyin; her kullanıcıya şifre, görebileceği kasa ve yapabileceği işlem türlerini seçin.</p>
+        </article>
+        <article class="adim-kart">
+          <div class="adim-no">03. Günlük İşlem Girişi</div>
+          <h3>Tahsilat, ödeme ve gider kaydedin</h3>
+          <p>İşlem Yap ekranından türü seçin, tarih ve banka bilgisini girin; birinci kutuya müşteri/cari adını, ikinci kutuya isteğe bağlı açıklama notunu yazıp makbuz fotoğrafı ekleyin.</p>
+        </article>
+        <article class="adim-kart">
+          <div class="adim-no">04. Rapor, Devir ve Yedek</div>
+          <h3>Kayıtları süzün ve güvende tutun</h3>
+          <p>Kayıtlar sekmesinden tarih, saat, kasa veya kelime bazlı arama yapın; gün sonunda saha kasalarını devredin ve düzenli Excel/JSON yedek alın.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="moduller">
+      <h2>Program Özellikleri ve Modüller</h2>
+      <div class="ozellik-grid">
+        <article class="ozellik-kart">
+          <h3>Günlük Kasa Defteri ve Saat Takibi</h3>
+          <p>Nakit tahsilat, visa, havale, mail order, çek/senet, ödeme ve gider kalemlerini ayrı kategorilerde görün. Her kayıt tarih ve saat (dakika dahil) bilgisiyle listelenir.</p>
+        </article>
+        <article class="ozellik-kart">
+          <h3>Çoklu Kasa, Transfer ve Devir</h3>
+          <p>Her saha personeli için ayrı kasa açın. Kasalar arası transferler çift taraflı işlenir; saha kasası gün sonunda ana kasaya kontrollü olarak devredilir.</p>
+        </article>
+        <article class="ozellik-kart">
+          <h3>Banka Hareketleri ve Bakiye Düzeltme</h3>
+          <p>Bankalara giren ve çıkan hareketleri izleyin. Güncel banka bakiyesini girip farkı doğrudan düzeltme veya banka kesintisi gideri olarak kaydedebilirsiniz.</p>
+        </article>
+        <article class="ozellik-kart">
+          <h3>Cari Bakiye Listesi ve Excel Aktarımı</h3>
+          <p>Müşteri/tedarikçi cari listenizi Excel'den yükleyin. İşlem girerken isim yazdıkça cari önerileri ve güncel bakiye bilgisi otomatik gösterilir.</p>
+        </article>
+        <article class="ozellik-kart">
+          <h3>Makbuz / Dekont Fotoğrafı ve Yazdırma</h3>
+          <p>İşlemlere telefon kamerasından veya galeriden makbuz ve dekont fotoğrafı ekleyin; kayıt fişini A4, 80 mm veya 58 mm fiş yazıcı formatında yazdırın.</p>
+        </article>
+        <article class="ozellik-kart">
+          <h3>Ayrık İsim ve Açıklama Girişi</h3>
+          <p>İsim / Cari kutusu ile Açıklama / Not kutusu ayrı olduğu için otomatik tamamlama önerileri temiz kalır; detay notlar isim listesini kalabalıklaştırmaz.</p>
+        </article>
+        <article class="ozellik-kart">
+          <h3>Kişiye Özel Yetkilendirme</h3>
+          <p>Her personel için hangi sekmeleri, hangi kasaları ve hangi işlem butonlarını kullanabileceğini ayrı ayrı belirleyin; şifreleri tek tıkla güncelleyin.</p>
+        </article>
+        <article class="ozellik-kart">
+          <h3>Excel (CSV) Dışa Aktarım ve JSON Yedek</h3>
+          <p>Tüm hareketleri Excel uyumlu CSV olarak indirin veya tam JSON yedek alın. Yedek yüklerken mevcut kullanıcıları koruma veya geçici şifreyle ekleme seçeneği sunulur.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="sss">
+      <h2>Sık Sorulan Sorular</h2>
+      <div class="sss-liste">
+        <article class="sss-kart">
+          <h3>ErtuKasa telefondan ve bilgisayardan birlikte kullanılabilir mi?</h3>
+          <p>Evet. Tarayıcı üzerinden çalışan bir web uygulamasıdır; ek kurulum yapmadan telefon, tablet ve bilgisayardan aynı verilerle anlık olarak çalışabilirsiniz. Telefonda tarayıcı menüsünden "Ana ekrana ekle" seçeneğiyle kısayol oluşturabilirsiniz.</p>
+        </article>
+        <article class="sss-kart">
+          <h3>Saha personelinin yetkileri kısıtlanabilir mi?</h3>
+          <p>Evet. Yönetici her kullanıcı için ayrı kasa ataması, arama, bakiye, cari listesi ve işlem türü izinlerini tanımlayabilir. Personel yalnızca izin verilen kasalara ve işlemlere erişir.</p>
+        </article>
+        <article class="sss-kart">
+          <h3>Kayıtlar yedeklenebilir veya Excel'e aktarılabilir mi?</h3>
+          <p>Evet. Ayarlar bölümünden kayıtları Excel (CSV) olarak indirebilir veya firmanın tam yedeğini JSON dosyası halinde bilgisayarınıza kaydedip dilediğiniz zaman geri yükleyebilirsiniz.</p>
+        </article>
+        <article class="sss-kart">
+          <h3>Şifre unutulduğunda kayıtlar silinir mi?</h3>
+          <p>Hayır. Personel şifreleri firma yöneticisi tarafından Kullanıcı Yönetimi ekranından yenilenebilir. Ana yönetici şifresi unutulursa hiçbir kayıt silinmeden sıfırlama yapılabilir.</p>
+        </article>
+      </div>
+    </section>
+
+    <div class="alt-cta">
+      <div>
+        <h2>Hemen kullanmaya başlayın</h2>
+        <p>Mevcut firma hesabınızla giriş yapın veya yeni firma kaydı oluşturup başlayın.</p>
+      </div>
+      <a href="/" class="cta-btn">Giriş Ekranına Dön</a>
+    </div>
+  </main>
+
+  <footer class="rehber-alt">
+    ErtuKasa (Ertu Kasa) · Çevrim İçi Kasa ve Saha Tahsilat Defteri · <a href="/">ertukasa.com.tr</a>
+  </footer>
+  <div class="sabit-alt-serit">© Tüm hakları saklıdır . ErtuStudio tarafından yapılmıştır.</div>
+</body>
+</html>

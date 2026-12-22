@@ -40,76 +40,129 @@
   </div>
 </div>
 
-<div class="giris-ekran no-print" id="authScreen" style="display:none;">
-  <img src="/src/assets/images/login_crisp_future_bg_1797371613695.jpg" alt="" referrerpolicy="no-referrer" class="giris-bg-img" onerror="this.style.display='none'">
+<div class="giris-ekran giris-landing no-print" id="authScreen" style="display:none;">
+  <img src="/src/assets/images/login_crisp_future_bg_1797371613695.jpg" alt="ErtuKasa Kasa ve Tahsilat Defteri" referrerpolicy="no-referrer" class="giris-bg-img" onerror="this.style.display='none'">
   <div class="giris-bg-scrim"></div>
-  <div class="giris-kart">
-    <h1>ErtuKasa</h1>
-    <p id="authSubtitle">Ertu Kasa ile günlük kasa, saha tahsilat, banka ve cari bakiye takibi. Firmalar kendi şifreleriyle veya Google hesabıyla güvenle giriş yapabilir.</p>
-    <div id="authErr" class="giris-hata" style="margin-bottom:8px;"></div>
 
-    <div id="authFormsWrap" style="display:block;">
-      <button type="button" class="google-btn" id="googleSignInBtn" style="margin-bottom:10px;">
-        <span>Google Hesabı ile Giriş Yap</span>
-      </button>
-      <div class="giris-ayirici">VEYA FİRMA / PERSONEL GİRİŞİ</div>
+  <header class="giris-ustbar">
+    <a href="/" class="giris-marka">ErtuKasa</a>
+    <nav class="giris-nav" aria-label="Ana menü">
+      <a href="#ozellikler">Özellikler</a>
+      <a href="/rehber.html">Kullanım Rehberi</a>
+      <a href="/rehber.html#sss">Sık Sorulanlar</a>
+    </nav>
+  </header>
 
-      <div class="giris-sekme-bar">
-        <button type="button" class="giris-sekme-btn aktif" id="tabFirmaGirisBtn">Firma Girişi</button>
-        <button type="button" class="giris-sekme-btn" id="tabYeniFirmaBtn">Yeni Firma Kaydı</button>
+  <main class="giris-split">
+    <div class="giris-sol">
+      <div class="giris-hero">
+        <p class="giris-ust-yazi">Çevrim içi kasa defteri · ertukasa.com.tr</p>
+        <h1>Günlük kasa, saha tahsilat ve cari takibi tek ekranda.</h1>
+        <p class="giris-lead">ErtuKasa (Ertu Kasa); işletmelerin nakit, banka ve saha hareketlerini telefondan ve bilgisayardan düzenli, hızlı ve güvenli biçimde yönetmesi için hazırlandı.</p>
+        <div class="giris-hero-linkler">
+          <a href="/rehber.html" class="giris-rehber-link">Kullanım Rehberi ve Tüm Özellikler &rarr;</a>
+        </div>
       </div>
 
-      <form id="companyLoginForm" class="giris-form">
-        <div class="filtre-alan">
-          <label>Firma Kodu veya Firma Adı</label>
-          <input type="text" id="clCode" autocomplete="organization" required placeholder="Örn: firma-1 veya Yaşar">
-        </div>
-        <div class="filtre-alan">
-          <label>Kullanıcı Adı</label>
-          <input type="text" id="clUser" autocomplete="username" required placeholder="Yönetici veya personel adı">
-        </div>
-        <div class="filtre-alan">
-          <label>Şifre / PIN</label>
-          <input type="password" id="clPass" autocomplete="current-password" required placeholder="Şifrenizi girin">
-        </div>
-        <button type="submit" class="google-btn ikincil" id="clSubmitBtn">Giriş Yap</button>
-        <div style="text-align:center; margin-top:2px;">
-          <button type="button" id="forgotPassToggleBtn" style="background:none; border:none; color:#7ad7ff; font-size:12px; font-weight:600; cursor:pointer; text-decoration:underline;">Şifremi Unuttum</button>
-        </div>
-        <div id="forgotPassInfo" style="display:none; font-size:12px; line-height:1.45; color:#d7eeff; background:rgba(9, 28, 52, 0.72); border:1px solid rgba(114, 200, 255, 0.35); border-radius:7px; padding:8px 10px;">
-          <div><strong>Personel Şifresi:</strong> Firma yöneticiniz <em>Ayarlar &gt; Kullanıcı &amp; Şifreler</em> bölümünden şifrenizi yenileyebilir.</div>
-          <div style="margin-top:4px;"><strong>Ana Yönetici Şifresi:</strong> Hiçbir kaydınız silinmeden şifre sıfırlaması için program sahibine <strong>Firma Kodunuzu</strong> iletmeniz yeterlidir.</div>
-        </div>
-      </form>
-
-      <form id="companyRegisterForm" class="giris-form" style="display:none;">
-        <div class="filtre-alan">
-          <label>Firma / İşletme Adı *</label>
-          <input type="text" id="crName" required placeholder="Örn: Demir Ticaret Ltd.">
-        </div>
-        <div class="filtre-alan">
-          <label>Firma Kodu (Boş bırakılırsa otomatik oluşur)</label>
-          <input type="text" id="crCode" placeholder="Örn: demir-ticaret (girişte kullanılacak)">
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-          <div class="filtre-alan">
-            <label>Yönetici Adı</label>
-            <input type="text" id="crAdmin" value="Yönetici">
-          </div>
-          <div class="filtre-alan">
-            <label>Yönetici Şifresi *</label>
-            <input type="password" id="crPass" required minlength="4" placeholder="En az 4 karakter">
-          </div>
-        </div>
-        <div class="filtre-alan">
-          <label>Ana Kasa Adı</label>
-          <input type="text" id="crMainReg" value="Ana Kasa">
-        </div>
-        <div style="font-size:12px; color:#244a75; background:#eef5fc; border:1px solid #bfd7ef; border-radius:6px; padding:7px 9px;">Yeni firma kayıtları <strong>14 günlük deneme</strong> ile başlar. Lisans ve süre onayı program sahibi tarafından verilir.</div>
-        <button type="submit" class="google-btn ikincil" id="crSubmitBtn">Firma Hesabı Oluştur</button>
-      </form>
+      <section class="giris-ozellik-grid" id="ozellikler" aria-label="ErtuKasa Özellikleri">
+        <article class="giris-ozellik-kutu">
+          <h3>Günlük Kasa Defteri</h3>
+          <p>Nakit tahsilat, ödeme, gider, visa, havale, mail order ve çek/senet işlemlerini tarih ve saat bilgisiyle kaydedin.</p>
+        </article>
+        <article class="giris-ozellik-kutu">
+          <h3>Çoklu Kasa ve Saha Devri</h3>
+          <p>Ana kasa ile saha personelinin kasalarını ayrı izleyin; kasalar arası transfer ve gün sonu devirlerini kontrollü yapın.</p>
+        </article>
+        <article class="giris-ozellik-kutu">
+          <h3>Banka ve Cari Bakiye</h3>
+          <p>Banka hareketlerini ve güncel bakiyeleri takip edin; Excel'den cari listenizi yükleyip işlem anında müşteri bakiyesini görün.</p>
+        </article>
+        <article class="giris-ozellik-kutu">
+          <h3>Yetki, Makbuz ve Yedek</h3>
+          <p>Personel bazlı işlem ve kasa yetkisi verin, makbuz ve dekont fotoğrafı ekleyin, yazdırın ve Excel/JSON yedek alın.</p>
+        </article>
+      </section>
     </div>
-  </div>
+
+    <div class="giris-sag">
+      <div class="giris-kart">
+        <h2>ErtuKasa Giriş</h2>
+        <p id="authSubtitle">Firmalar kendi şifreleriyle veya Google hesabıyla güvenle giriş yapabilir.</p>
+        <div id="authErr" class="giris-hata" style="margin-bottom:8px;"></div>
+
+        <div id="authFormsWrap" style="display:block;">
+          <button type="button" class="google-btn" id="googleSignInBtn" style="margin-bottom:10px;">
+            <span>Google Hesabı ile Giriş Yap</span>
+          </button>
+          <div class="giris-ayirici">VEYA FİRMA / PERSONEL GİRİŞİ</div>
+
+          <div class="giris-sekme-bar">
+            <button type="button" class="giris-sekme-btn aktif" id="tabFirmaGirisBtn">Firma Girişi</button>
+            <button type="button" class="giris-sekme-btn" id="tabYeniFirmaBtn">Yeni Firma Kaydı</button>
+          </div>
+
+          <form id="companyLoginForm" class="giris-form">
+            <div class="filtre-alan">
+              <label>Firma Kodu veya Firma Adı</label>
+              <input type="text" id="clCode" autocomplete="organization" required placeholder="Örn: firma-1 veya Yaşar">
+            </div>
+            <div class="filtre-alan">
+              <label>Kullanıcı Adı</label>
+              <input type="text" id="clUser" autocomplete="username" required placeholder="Yönetici veya personel adı">
+            </div>
+            <div class="filtre-alan">
+              <label>Şifre / PIN</label>
+              <input type="password" id="clPass" autocomplete="current-password" required placeholder="Şifrenizi girin">
+            </div>
+            <button type="submit" class="google-btn ikincil" id="clSubmitBtn">Giriş Yap</button>
+            <div style="text-align:center; margin-top:2px;">
+              <button type="button" id="forgotPassToggleBtn" style="background:none; border:none; color:#1558a8; font-size:12px; font-weight:600; cursor:pointer; text-decoration:underline;">Şifremi Unuttum</button>
+            </div>
+            <div id="forgotPassInfo" style="display:none; font-size:12px; line-height:1.45; color:#1e3a5f; background:#eef5fc; border:1px solid #bfd7ef; border-radius:7px; padding:8px 10px;">
+              <div><strong>Personel Şifresi:</strong> Firma yöneticiniz <em>Ayarlar &gt; Kullanıcı &amp; Şifreler</em> bölümünden şifrenizi yenileyebilir.</div>
+              <div style="margin-top:4px;"><strong>Ana Yönetici Şifresi:</strong> Hiçbir kaydınız silinmeden şifre sıfırlaması için program sahibine <strong>Firma Kodunuzu</strong> iletmeniz yeterlidir.</div>
+            </div>
+          </form>
+
+          <form id="companyRegisterForm" class="giris-form" style="display:none;">
+            <div class="filtre-alan">
+              <label>Firma / İşletme Adı *</label>
+              <input type="text" id="crName" required placeholder="Örn: Demir Ticaret Ltd.">
+            </div>
+            <div class="filtre-alan">
+              <label>Firma Kodu (Boş bırakılırsa otomatik oluşur)</label>
+              <input type="text" id="crCode" placeholder="Örn: demir-ticaret (girişte kullanılacak)">
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <div class="filtre-alan">
+                <label>Yönetici Adı</label>
+                <input type="text" id="crAdmin" value="Yönetici">
+              </div>
+              <div class="filtre-alan">
+                <label>Yönetici Şifresi *</label>
+                <input type="password" id="crPass" required minlength="4" placeholder="En az 4 karakter">
+              </div>
+            </div>
+            <div class="filtre-alan">
+              <label>Ana Kasa Adı</label>
+              <input type="text" id="crMainReg" value="Ana Kasa">
+            </div>
+            <div style="font-size:12px; color:#244a75; background:#eef5fc; border:1px solid #bfd7ef; border-radius:6px; padding:7px 9px;">Yeni firma kayıtları <strong>14 günlük deneme</strong> ile başlar. Lisans ve süre onayı program sahibi tarafından verilir.</div>
+            <button type="submit" class="google-btn ikincil" id="crSubmitBtn">Firma Hesabı Oluştur</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="giris-footer">
+    <span>ErtuKasa (Ertu Kasa) · Kasa, Tahsilat ve Cari Takip Programı</span>
+    <span class="giris-footer-linkler">
+      <a href="/rehber.html">Kullanım Rehberi</a>
+      <span aria-hidden="true">·</span>
+      <a href="/rehber.html#sss">Sık Sorulanlar</a>
+    </span>
+  </footer>
 </div>
 
 <div class="defter" id="appRoot" style="display:none;">
@@ -130,14 +183,11 @@
   </div>
 
   <div id="mainContent" class="no-print"></div>
-
-  <div class="alt-bilgi-cubugu no-print" id="footerText">
-    © 2026 ErtuKasa • Çok Firmalı Kasa ve Saha Tahsilat Defteri
-  </div>
 </div>
 
 <div id="modalContainer"></div>
 <div id="toastBox" class="toast-mesaj no-print" style="display:none;"></div>
+<footer class="alt-bilgi-cubugu no-print" id="footerText">© Tüm hakları saklıdır . ErtuStudio tarafından yapılmıştır.</footer>
 
 <noscript>
   <main style="max-width:640px; margin:40px auto; padding:24px; font-family:system-ui,-apple-system,sans-serif; color:#0e2239; line-height:1.6;">

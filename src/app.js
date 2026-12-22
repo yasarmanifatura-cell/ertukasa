@@ -1002,8 +1002,6 @@ import './client-bridge.ts';
     if (ddBtn) {
       ddBtn.style.display = (destekModu && cloudCompanies.length) ? 'inline-block' : 'none';
     }
-    var ft = document.getElementById('footerText');
-    if (ft) ft.textContent = '© ' + new Date().getFullYear() + ' ' + data.firmaAd + ' • Çok Firmalı Kasa ve Saha Tahsilat Defteri';
 
     var sekmeler = [{ key: 'islem', label: '<span class="kat-uzun">İŞLEM YAP</span><span class="kat-kisa">İŞLEM</span>' }];
     if (kulAramaYetkili()) sekmeler.push({ key: 'arama', label: '<span class="kat-uzun">KAYITLAR</span><span class="kat-kisa">KAYIT</span>' });
