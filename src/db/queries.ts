@@ -536,7 +536,14 @@ export async function getCompanyState(
 
     const kisiCfg = options.staffKey ? cleanYetki.kisiYetki?.[options.staffKey] : undefined;
     const isFieldSession = options.staffRole === 'saha';
-    const tumKasalar = !isFieldSession || Boolean(kisiCfg?.tumKasalarYetki);
+    const tumKasalar =
+      !options.staffKey || options.staffKey === 'u_admin'
+        ? true
+        : isFieldSession
+          ? Boolean(kisiCfg?.tumKasalarYetki)
+          : typeof kisiCfg?.tumKasalarYetki === 'boolean'
+            ? kisiCfg.tumKasalarYetki
+            : true;
     const assignedRegKeys = new Set(
       regRows
         .filter((r) => {
@@ -562,6 +569,11 @@ export async function getCompanyState(
       kisiCfg?.islemKasaId && kisiCfg.islemKasaId !== '__aktif__' && assignedRegKeys.has(kisiCfg.islemKasaId)
         ? kisiCfg.islemKasaId
         : null;
+    const anaRegKey = regRows.find((r) => r.active && (r.type === 'ana' || r.clientKey === 'ana'))?.clientKey || null;
+    const preferredFallbackReg =
+      (anaRegKey && assignedRegKeys.has(anaRegKey) ? anaRegKey : null) ||
+      Array.from(assignedRegKeys)[0] ||
+      '__none__';
 
     return {
       companyId: company.id,
@@ -590,8 +602,8 @@ export async function getCompanyState(
       aktifKulId: options.staffKey || company.activeStaffKey,
       aktifKasaId: fixedIslemReg
         ? fixedIslemReg
-        : isFieldSession
-          ? Array.from(assignedRegKeys)[0] || '__none__'
+        : !tumKasalar || isFieldSession
+          ? preferredFallbackReg
           : company.activeRegisterKey,
       kullanicilar: staffRows
         .filter((s) => !isFieldSession || s.clientKey === options.staffKey)

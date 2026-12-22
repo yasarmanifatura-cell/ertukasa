@@ -1089,7 +1089,7 @@ import './client-bridge.ts';
     var eris = erisilebilirKasalar();
     var devirHedefler = transferAlabilirKasalar().filter(function (x) { return x.id !== ks.id; });
     var gosterilenKasalar = ui.kasalarAcik
-      ? eris.filter(function (k) { return k.id === ks.id || Math.abs(kasaNakitBakiye(k)) >= 0.005; })
+      ? eris.filter(function (k) { return k.tur === 'ana' || k.id === ks.id || Math.abs(kasaNakitBakiye(k)) >= 0.005; })
       : (ks.id !== '__none__' ? [ks] : []);
     var devirBtnHtml = (isKulOpEnabled(aktifKul(), 'kasa-transferi') && ks.tur === 'saha' && devirHedefler.length > 0)
       ? '<button type="button" class="teslim-al-btn" id="teslimBtn">Kasayı Devret &amp; Boşalt</button>'
@@ -4903,6 +4903,37 @@ import './client-bridge.ts';
     document.getElementById('authScreen').style.display = 'none';
   }
 
+  var LAST_COMPANY_LOGIN_KEY = 'ertukasa_last_company_login';
+  function restoreRememberedCompanyLogin() {
+    var codeEl = document.getElementById('clCode');
+    var userEl = document.getElementById('clUser');
+    var passEl = document.getElementById('clPass');
+    var remEl = document.getElementById('clRemember');
+    if (passEl) passEl.value = '';
+    try {
+      var raw = localStorage.getItem(LAST_COMPANY_LOGIN_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (codeEl && !codeEl.value && parsed.companyCode) codeEl.value = String(parsed.companyCode);
+        if (userEl && !userEl.value && parsed.username) userEl.value = String(parsed.username);
+        if (remEl) remEl.checked = true;
+      }
+    } catch (e) {}
+  }
+  function saveRememberedCompanyLogin(companyCode, username, remember) {
+    try {
+      if (remember && (companyCode || username)) {
+        localStorage.setItem(LAST_COMPANY_LOGIN_KEY, JSON.stringify({
+          companyCode: String(companyCode || ''),
+          username: String(username || '')
+        }));
+      } else {
+        localStorage.removeItem(LAST_COMPANY_LOGIN_KEY);
+      }
+    } catch (e) {}
+  }
+
   function showAuthScreen(subtitle, showForms, errText) {
     hideBootSplash();
     document.getElementById('appRoot').style.display = 'none';
@@ -4916,6 +4947,7 @@ import './client-bridge.ts';
     var crBtn = document.getElementById('crSubmitBtn');
     if (crBtn) { crBtn.disabled = false; crBtn.textContent = 'Firma Hesabı Oluştur'; }
     document.getElementById('authErr').textContent = errText || '';
+    restoreRememberedCompanyLogin();
   }
 
   function showAppScreen() {
@@ -4966,16 +4998,26 @@ import './client-bridge.ts';
     btn.disabled = true;
     btn.textContent = 'Giriş yapılıyor...';
     document.getElementById('authErr').textContent = '';
+    var girisKod = document.getElementById('clCode').value.trim();
+    var girisKul = document.getElementById('clUser').value.trim();
+    var remEl = document.getElementById('clRemember');
+    var hatirla = remEl ? remEl.checked : true;
     window.ErtuCloud.companyLogin({
-      companyCode: document.getElementById('clCode').value.trim(),
-      username: document.getElementById('clUser').value.trim(),
+      companyCode: girisKod,
+      username: girisKul,
       password: document.getElementById('clPass').value
     }).then(function (res) {
       sessionBootSeq++;
       cloudUser = null;
       companySession = res.session;
       cloudCompanies = res.companies || [];
-      try { sessionStorage.setItem('ertukasa_boot_mode', 'company'); } catch (e) {}
+      saveRememberedCompanyLogin(girisKod, girisKul, hatirla);
+      try {
+        sessionStorage.setItem('ertukasa_boot_mode', 'company');
+        if (res.company && res.company.companyId) {
+          sessionStorage.removeItem(uiStateStorageKey(res.company.companyId));
+        }
+      } catch (e) {}
       applyLoadedCompany(res.company);
       showAppScreen();
       render();
@@ -5004,7 +5046,17 @@ import './client-bridge.ts';
       cloudUser = null;
       companySession = res.session;
       cloudCompanies = res.companies || [];
-      try { sessionStorage.setItem('ertukasa_boot_mode', 'company'); } catch (e) {}
+      saveRememberedCompanyLogin(
+        (res.company && res.company.firmaKod) || document.getElementById('crCode').value.trim(),
+        document.getElementById('crAdmin').value.trim() || 'Yönetici',
+        true
+      );
+      try {
+        sessionStorage.setItem('ertukasa_boot_mode', 'company');
+        if (res.company && res.company.companyId) {
+          sessionStorage.removeItem(uiStateStorageKey(res.company.companyId));
+        }
+      } catch (e) {}
       applyLoadedCompany(res.company);
       showAppScreen();
       render();
