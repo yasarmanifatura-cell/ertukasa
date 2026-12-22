@@ -293,6 +293,70 @@
     display: flex; flex-direction: column; justify-content: space-between; gap: 3px; cursor: pointer; transition: 0.12s;
   }
   .ozet-chip:hover { border-color: #8bb7e3; background: #f9fcff; box-shadow: 0 2px 8px rgba(14,34,57,0.06); }
+
+  /* Bilgiler / Özet Sekmesi ve Açılır Panel */
+  .bilgi-toggle-satir { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .bilgi-ac-btn {
+    display: inline-flex; align-items: center; gap: 8px; width: 100%; justify-content: space-between;
+    padding: 9px 14px; border: 1px solid #b9d1ea; border-radius: 8px;
+    background: #edf4fc; color: #0e2239; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: 0.15s;
+  }
+  .bilgi-ac-btn:hover { background: #e3eefb; border-color: #8eb5dd; }
+  .bilgi-ac-btn.acik { background: #1565c0; color: #fff; border-color: #0f4c92; }
+  .bilgi-ac-btn .bilgi-ac-bakiye { font-variant-numeric: tabular-nums; font-size: 14.5px; font-weight: 700; }
+  .bilgi-panel {
+    background: #fff; border: 1px solid #c7daed; border-radius: 10px;
+    padding: 14px; margin-bottom: 12px; box-shadow: 0 2px 10px rgba(14, 34, 57, 0.05);
+  }
+  .bilgi-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+  .bilgi-bar.donem-bar-oz { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #e2ecf6; }
+  .bilgi-btn {
+    padding: 7px 12px; font-size: 13px; font-weight: 600; border: 1px solid #bfd3e7;
+    border-radius: 7px; background: #f6faff; color: #24405e; cursor: pointer; white-space: nowrap; transition: 0.12s;
+  }
+  .bilgi-btn:hover { background: #e8f2fd; border-color: #8eb5dd; }
+  .bilgi-btn.aktif { background: #1565c0; color: #fff; border-color: #0f4c92; font-weight: 700; }
+  .bilgi-btn.donem.aktif { background: #0e2239; color: #fff; border-color: #0e2239; }
+  .bilgi-tarih-wrap { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .bilgi-tarih-wrap input[type="date"] {
+    padding: 6px 8px; font-size: 13px; border: 1px solid #bfd3e7; border-radius: 6px; color: #0e2239; background: #fff;
+  }
+  .bilgi-hero-kart {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    background: linear-gradient(135deg, #0b2d56 0%, #1558a8 100%); color: #fff;
+    border: 1px solid #0f4c92; border-radius: 10px; padding: 18px 20px; margin-bottom: 12px;
+    cursor: pointer; text-align: left; box-shadow: 0 6px 18px rgba(11, 45, 86, 0.18); transition: transform 0.12s;
+  }
+  .bilgi-hero-kart:hover { transform: translateY(-1px); }
+  .bilgi-hero-baslik { font-size: 14px; font-weight: 600; color: rgba(232, 244, 255, 0.94); margin-bottom: 3px; }
+  .bilgi-hero-alt { font-size: 12px; color: rgba(214, 234, 255, 0.88); }
+  .bilgi-hero-deger { font-size: clamp(26px, 3.2vw, 34px); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .bilgi-hero-kart.negatif .bilgi-hero-deger { color: #ffd4d2; }
+  .bilgi-kalem-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .bilgi-kutu {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 14px 16px; border-radius: 9px; background: #f8fbff; border: 1px solid #d0dfef;
+    cursor: pointer; text-align: left; width: 100%; transition: 0.12s; border-left: 4px solid #1565c0;
+  }
+  .bilgi-kutu:hover { background: #edf4fc; border-color: #93b8df; transform: translateY(-1px); }
+  .bilgi-kutu.tip-gelir { border-left-color: #0f7644; }
+  .bilgi-kutu.tip-visa { border-left-color: #1565c0; }
+  .bilgi-kutu.tip-cek { border-left-color: #c26a0c; }
+  .bilgi-kutu.tip-gider { border-left-color: #b42b27; }
+  .bilgi-kutu.tip-transfer { border-left-color: #4f6a87; }
+  .bilgi-kutu-sol { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .bilgi-kutu-ad { font-size: 14.5px; font-weight: 700; color: #0e2239; }
+  .bilgi-kutu-adet { font-size: 12px; color: #54708f; font-weight: 600; }
+  .bilgi-kutu-deger { font-size: clamp(19px, 2vw, 23px); font-weight: 700; color: #0e2239; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bilgi-kutu.tip-gelir .bilgi-kutu-deger { color: #0f6e42; }
+  .bilgi-kutu.tip-gider .bilgi-kutu-deger { color: #b42b27; }
+  .bilgi-kutu.tip-visa .bilgi-kutu-deger { color: #124d96; }
+  .bilgi-kutu.tip-cek .bilgi-kutu-deger { color: #a15206; }
+  @media (max-width: 720px) {
+    .bilgi-kalem-grid { grid-template-columns: 1fr; }
+    .bilgi-hero-kart { padding: 15px 16px; }
+    .bilgi-kutu { padding: 12px 14px; }
+  }
   .ozet-chip-etiket { font-size: 11px; font-weight: 700; color: #47627e; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; gap: 6px; letter-spacing: 0.2px; }
   .ozet-chip-deger { font-size: 15.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #0e2239; }
   .ozet-chip.nakit-net .ozet-chip-deger { color: #0f7644; }
