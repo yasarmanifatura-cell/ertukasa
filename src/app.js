@@ -278,6 +278,7 @@ import './client-bridge.ts';
     sadeceIslenmeyen: false,
     islemLimit: SAYFA_BOYUTU,
     bilgiAcik: false,
+    bilgiAcikGruplar: {},
     bilgiKasa: '',
     bilgiDonem: 'aktif',
     bilgiBas: '',
@@ -340,6 +341,7 @@ import './client-bridge.ts';
     ui.aramaKasa = 'hepsi';
     ui.bakiyeKasa = 'hepsi';
     ui.bilgiAcik = false;
+    ui.bilgiAcikGruplar = {};
     ui.bilgiKasa = '';
     ui.bilgiDonem = 'aktif';
     ui.bilgiBas = '';
@@ -1035,7 +1037,10 @@ import './client-bridge.ts';
       return html + '</span>';
     }
 
-    var trs = kayitlar.map(function (k) {
+    var gunSonuData = opts.gunSonuData || null;
+    var toplamKolon = 5 + (kutuAcik ? 1 : 0);
+
+    var trs = kayitlar.map(function (k, idx) {
       var m = meta(k);
       var islendi = kutuAcik && k.kutular && k.kutular.s;
       var yetkili = kayitYetkili(k);
@@ -1044,7 +1049,7 @@ import './client-bridge.ts';
       var devirRoz = (kasaRozet && k.teslimEdildi && !transferMi(k)) ? '<span class="kasa-rozet" style="background:#e8f2fd; color:#1558a8; border-color:#b7d4ef;">Devredildi</span>' : '';
       var saat = kayitSaat(k);
       var saatHtml = saat ? '<div style="font-size:11px; color:#5a7593; font-weight:600; margin-top:2px;" title="Kayıt saati: ' + saat + '">' + saat + '</div>' : '';
-      return '<tr class="kayit-satir' + (islendi ? ' islendi-satir' : '') + (secili ? ' secili-satir' : '') + '" data-satir-id="' + k.id + '">' +
+      var rowHtml = '<tr class="kayit-satir' + (islendi ? ' islendi-satir' : '') + (secili ? ' secili-satir' : '') + '" data-satir-id="' + k.id + '">' +
         '<td style="white-space:nowrap;">' + tarihTr(k.tarih) + saatHtml + '</td>' +
         '<td><span class="etiket ' + m.et + '">' + esc(k.ad) + '</span>' + (kasaRozet ? '<span class="kasa-rozet">' + esc(kasaAd(k.kasaId)) + '</span>' : '') + devirRoz + '</td>' +
         '<td><span class="acan-rozet">' + esc(k.olusturanAd) + '</span>' + m.bankaHtml + '<span class="aciklama-metin">' + esc(k.aciklama || '-') + '</span>' + fotoBtn + '</td>' +
@@ -1059,15 +1064,26 @@ import './client-bridge.ts';
           '</span>' +
         '</td>' +
       '</tr>';
+      if (gunSonuData && (idx === kayitlar.length - 1 || kayitlar[idx + 1].tarih !== k.tarih)) {
+        var gsVal = gunSonuNakitBul(gunSonuData, k.tarih);
+        var gsCls = gsVal < -0.004 ? ' negatif' : '';
+        rowHtml += '<tr class="gun-sonu-satir"><td colspan="' + toplamKolon + '">' +
+          '<div class="gun-sonu-satir-ic">' +
+            '<span>Not · Gün bitiminde kasa nakit (' + tarihTr(k.tarih) + ' · ' + esc(gunSonuData.kasaEtiket) + ')</span>' +
+            '<span class="gun-sonu-not-tutar' + gsCls + '">' + paraFormat(gsVal) + '</span>' +
+          '</div>' +
+        '</td></tr>';
+      }
+      return rowHtml;
     }).join('');
 
-    var mob = kayitlar.map(function (k) {
+    var mob = kayitlar.map(function (k, idx) {
       var m = meta(k);
       var yetkili = kayitYetkili(k);
       var seciliM = ui.seciliKayitId === k.id;
       var devirRozM = (kasaRozet && k.teslimEdildi && !transferMi(k)) ? '<span class="kasa-rozet" style="background:#e8f2fd; color:#1558a8; border-color:#b7d4ef;">Devredildi</span>' : '';
       var saatM = kayitSaat(k);
-      return '<div class="mobil-kart' + (seciliM ? ' secili-kart' : '') + '" data-satir-id="' + k.id + '">' +
+      var cardHtml = '<div class="mobil-kart' + (seciliM ? ' secili-kart' : '') + '" data-satir-id="' + k.id + '">' +
         '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;">' +
           '<div><span style="font-size:11.5px; color:#4f6a87; font-weight:bold;">' + tarihTr(k.tarih) + (saatM ? ' ' + saatM : '') + '</span> <span class="etiket ' + m.et + '">' + esc(k.ad) + '</span>' + (kasaRozet ? '<span class="kasa-rozet">' + esc(kasaAd(k.kasaId)) + '</span>' : '') + devirRozM + '</div>' +
           '<div class="' + m.tu + '" style="font-size:15px;">' + m.s + ' ' + paraFormat(k.tutar) + '</div>' +
@@ -1079,6 +1095,15 @@ import './client-bridge.ts';
           '</div>' +
         '</div>' +
       '</div>';
+      if (gunSonuData && (idx === kayitlar.length - 1 || kayitlar[idx + 1].tarih !== k.tarih)) {
+        var gsValM = gunSonuNakitBul(gunSonuData, k.tarih);
+        var gsClsM = gsValM < -0.004 ? ' negatif' : '';
+        cardHtml += '<div class="gun-sonu-kart">' +
+          '<span>Not · Gün bitimi kasa nakit (' + tarihTr(k.tarih) + ')</span>' +
+          '<span class="gun-sonu-not-tutar' + gsClsM + '">' + paraFormat(gsValM) + '</span>' +
+        '</div>';
+      }
+      return cardHtml;
     }).join('');
 
     var kutuW = kAdet === 1 ? 52 : (kAdet === 2 ? 74 : 95);
@@ -1418,27 +1443,29 @@ import './client-bridge.ts';
     var krediBorc = 0;
     var krediBorcAktif = 0;
     var krediBankaMap = {};
-    var kalemMap = {};
-    var anaKalemler = [
-      { key: 'Nakit Tahsilat', label: 'Nakit Tahsilat', tip: 'gelir', zorunlu: true },
-      { key: 'Visa Tahsilat', label: 'Visa Tahsilat', tip: 'visa', zorunlu: true },
-      { key: 'Nakit Gider', label: 'Nakit Gider', tip: 'gider', zorunlu: true },
-      { key: 'Visa Gider', label: 'Visa Gider', tip: 'gider', zorunlu: true },
-      { key: 'Çek Tahsilat', label: 'Çek Tahsilatı', tip: 'cek', zorunlu: true },
-      { key: 'Senet Tahsilat', label: 'Senet Tahsilatı', tip: 'cek', zorunlu: true }
-    ];
-    anaKalemler.forEach(function (ak) {
-      kalemMap[ak.key] = { key: ak.key, label: ak.label, tip: ak.tip, zorunlu: true, top: 0, list: [] };
+    var krediOpMap = {};
+    var gruplar = {
+      tahsilat: { key: 'tahsilat', label: 'TAHSİLAT', top: 0, adet: 0, opMap: {}, sira: OPERATIONS.filter(function (o) { return o.cat === 'tahsilat'; }).map(function (o) { return o.name; }) },
+      gider: { key: 'gider', label: 'GİDER', top: 0, adet: 0, opMap: {}, sira: OPERATIONS.filter(function (o) { return o.cat === 'gider'; }).map(function (o) { return o.name; }) },
+      odeme: { key: 'odeme', label: 'ÖDEME', top: 0, adet: 0, opMap: {}, sira: OPERATIONS.filter(function (o) { return o.cat === 'odeme'; }).map(function (o) { return o.name; }) }
+    };
+    ['tahsilat', 'gider', 'odeme'].forEach(function (gk) {
+      gruplar[gk].sira.forEach(function (opAd) {
+        gruplar[gk].opMap[opAd] = { ad: opAd, top: 0, adet: 0 };
+      });
     });
 
-    function kalemTipiBul(k) {
-      if (k.tur === 'kredi') return 'kredi';
-      if (k.tur === 'transfer') return 'transfer';
-      if (k.tur === 'gider' || k.tur === 'odeme') return 'gider';
-      if (k.ad === 'Visa Tahsilat' || k.ad === 'Mail Order Tahsilat') return 'visa';
-      if (k.ad === 'Çek Tahsilat' || k.ad === 'Senet Tahsilat') return 'cek';
-      return 'gelir';
-    }
+    var krediOpSira = [
+      'Kart Nakit Çekim',
+      'Kart Nakit Yatırma',
+      'Kart Kredi Kullanım',
+      'Kart Hesaptan Ödeme',
+      'Visa Ödeme',
+      'Visa Gider'
+    ];
+    krediOpSira.forEach(function (opAd) {
+      krediOpMap[opAd] = { ad: opAd, etki: 0, adet: 0 };
+    });
 
     data.kayitlar.forEach(function (k) {
       if (hedefIds.indexOf(k.kasaId) === -1) return;
@@ -1452,6 +1479,10 @@ import './client-bridge.ts';
         if (donem === 'aktif' || ((!aralik.bas || k.tarih >= aralik.bas) && (!aralik.bit || k.tarih <= aralik.bit))) {
           krediBorc += kkEtki;
           krediList.push(k);
+          var kkOpAd = k.ad || 'Diğer';
+          if (!krediOpMap[kkOpAd]) krediOpMap[kkOpAd] = { ad: kkOpAd, etki: 0, adet: 0 };
+          krediOpMap[kkOpAd].etki += kkEtki;
+          krediOpMap[kkOpAd].adet += 1;
           var bkAd = k.banka || 'Banka Belirtilmemiş';
           if (!krediBankaMap[bkAd]) krediBankaMap[bkAd] = { ad: bkAd, borc: 0, list: [] };
           krediBankaMap[bkAd].borc += kkEtki;
@@ -1469,27 +1500,31 @@ import './client-bridge.ts';
         kasaNakit += ne;
         nakitList.push(k);
       }
-      var ad = k.ad || 'Diğer';
-      if (!kalemMap[ad]) {
-        kalemMap[ad] = { key: ad, label: ad, tip: kalemTipiBul(k), zorunlu: false, top: 0, list: [] };
+      var tut = Number(k.tutar) || 0;
+      var gKey = k.tur === 'gelir' ? 'tahsilat' : (k.tur === 'gider' ? 'gider' : (k.tur === 'odeme' ? 'odeme' : ''));
+      if (gKey && gruplar[gKey]) {
+        var g = gruplar[gKey];
+        var ad = k.ad || 'Diğer';
+        if (!g.opMap[ad]) g.opMap[ad] = { ad: ad, top: 0, adet: 0 };
+        g.opMap[ad].top += tut;
+        g.opMap[ad].adet += 1;
+        g.top += tut;
+        g.adet += 1;
       }
-      kalemMap[ad].top += Number(k.tutar) || 0;
-      kalemMap[ad].list.push(k);
     });
 
     var krediBankalar = Object.keys(krediBankaMap).map(function (bn) { return krediBankaMap[bn]; }).sort(function (a, b) {
       return Math.abs(b.borc) - Math.abs(a.borc);
     });
-
-    var kutular = [];
-    anaKalemler.forEach(function (ak) {
-      kutular.push(kalemMap[ak.key]);
-    });
-    Object.keys(kalemMap).forEach(function (kName) {
-      var item = kalemMap[kName];
-      if (!item.zorunlu && item.list.length > 0) {
-        kutular.push(item);
-      }
+    var krediOpList = Object.keys(krediOpMap).map(function (opAd) { return krediOpMap[opAd]; }).filter(function (it) {
+      return krediOpSira.indexOf(it.ad) !== -1 || it.adet > 0;
+    }).sort(function (a, b) {
+      var ia = krediOpSira.indexOf(a.ad);
+      var ib = krediOpSira.indexOf(b.ad);
+      if (ia === -1 && ib === -1) return a.ad.localeCompare(b.ad, 'tr');
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
     });
 
     return {
@@ -1503,13 +1538,13 @@ import './client-bridge.ts';
       kasaNakit: kasaNakit,
       aktifKasaNakit: aktifKasaNakit,
       nakitList: nakitList,
+      gruplar: gruplar,
       krediBorc: krediBorc,
       krediBorcAktif: krediBorcAktif,
       krediList: krediList,
       krediBankalar: krediBankalar,
       krediBankaMap: krediBankaMap,
-      kutular: kutular,
-      kalemMap: kalemMap
+      krediOpList: krediOpList
     };
   }
 
@@ -1518,6 +1553,7 @@ import './client-bridge.ts';
     if (!v.eris.length) {
       return '<div class="bilgi-panel"><div style="font-size:13.5px; color:#b42b27; font-weight:600;">Henüz size atanmış aktif bir kasa bulunmuyor.</div></div>';
     }
+    var acikMap = ui.bilgiAcikGruplar || {};
     var kasaBtns = '';
     if (v.coklu) {
       kasaBtns += '<button type="button" class="bilgi-btn' + (v.secKasa === 'hepsi' ? ' aktif' : '') + '" data-bilgi-kasa="hepsi">Bütün Kasalar</button>';
@@ -1543,43 +1579,100 @@ import './client-bridge.ts';
 
     var heroBaslik = v.donem === 'aktif' ? 'Kasada Kalan Nakit' : 'Dönem Net Nakit Hareketi';
     var heroAlt = v.seciliAd + ' · ' + v.donemEtiket + (v.donem !== 'aktif' ? (' · Şu an elde kalan: ' + paraFormat(v.aktifKasaNakit)) : '');
-    var kutuHtml = v.kutular.map(function (it) {
-      return '<button type="button" class="bilgi-kutu tip-' + it.tip + '" data-bilgi-detay="' + esc(it.key) + '">' +
-        '<span class="bilgi-kutu-sol">' +
-          '<span class="bilgi-kutu-ad">' + esc(it.label) + '</span>' +
-          '<span class="bilgi-kutu-adet">' + it.list.length + ' kayıt · Detay</span>' +
-        '</span>' +
-        '<span class="bilgi-kutu-deger">' + paraFormat(it.top) + '</span>' +
-      '</button>';
-    }).join('');
 
-    var krediAlt = v.donem === 'aktif'
-      ? (v.krediList.length + ' kart hareketi · Detay için tıklayın')
-      : (v.donemEtiket + ' net değişim · Güncel toplam borç: ' + paraFormat(v.krediBorcAktif));
-    var krediDegerTxt = (v.krediBorc < -0.004 ? '- ' : '') + paraFormat(Math.abs(v.krediBorc));
-    var krediBankaHtml = v.krediBankalar.length ? (
-      '<div class="bilgi-kredi-bankalar">' +
-        v.krediBankalar.map(function (b) {
-          var cls = Math.abs(b.borc) < 0.005 ? 'sifir' : (b.borc < 0 ? 'alacak' : '');
-          var txt = (b.borc < -0.004 ? '- ' : '') + paraFormat(Math.abs(b.borc));
-          return '<button type="button" class="bilgi-kredi-chip" data-bilgi-detay="__kredi_banka__:' + esc(b.ad) + '">' +
-            '<span><span class="bilgi-kredi-chip-ad">' + esc(b.ad) + '</span><span class="bilgi-kredi-chip-say">' + b.list.length + ' hareket · Detay</span></span>' +
-            '<span class="bilgi-kredi-chip-tutar ' + cls + '">' + txt + '</span>' +
-          '</button>';
-        }).join('') +
-      '</div>'
-    ) : '';
-    var krediSectionHtml =
-      '<div class="bilgi-kredi-bolum">' +
-        '<button type="button" class="bilgi-kredi-ust" data-bilgi-detay="__kredi__">' +
-          '<div>' +
-            '<div class="bilgi-kredi-baslik">Kredi Kartları · ' + (v.donem === 'aktif' ? 'Toplam Kart Borcu' : 'Dönem Kart Borcu Hareketi') + '</div>' +
-            '<div class="bilgi-kredi-alt">' + esc(krediAlt) + '</div>' +
-          '</div>' +
-          '<div class="bilgi-kredi-deger' + (v.krediBorc < -0.004 ? ' alacak' : '') + '">' + krediDegerTxt + '</div>' +
+    function grupAkordeonHtml(gKey, valCls) {
+      var g = v.gruplar[gKey];
+      var acik = !!acikMap[gKey];
+      var keys = Object.keys(g.opMap).sort(function (a, b) {
+        var ia = g.sira.indexOf(a);
+        var ib = g.sira.indexOf(b);
+        if (ia === -1 && ib === -1) return a.localeCompare(b, 'tr');
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+      });
+      var icerikHtml = '';
+      if (acik) {
+        var doluKeys = keys.filter(function (opAd) {
+          return Math.abs(g.opMap[opAd].top) >= 0.005;
+        });
+        icerikHtml = '<div class="bilgi-akordeon-icerik">' +
+          (doluKeys.length ? doluKeys.map(function (opAd) {
+            var it = g.opMap[opAd];
+            return '<div class="bilgi-akordeon-satir">' +
+              '<span><span class="bilgi-akordeon-satir-ad">' + esc(it.ad) + '</span><span class="bilgi-akordeon-satir-adet">(' + it.adet + ')</span></span>' +
+              '<span class="bilgi-akordeon-satir-tutar ' + valCls + '">' + paraFormat(it.top) + '</span>' +
+            '</div>';
+          }).join('') : '<div class="bilgi-akordeon-bos">Bu dönemde tutarı olan işlem yok.</div>') +
+        '</div>';
+      }
+      return '<div class="bilgi-akordeon-kart tip-' + gKey + (acik ? ' acik' : '') + '">' +
+        '<button type="button" class="bilgi-akordeon-bas" data-bilgi-grup="' + gKey + '" aria-expanded="' + (acik ? 'true' : 'false') + '">' +
+          '<span class="bilgi-akordeon-sol">' +
+            '<span class="bilgi-akordeon-ad">' + esc(g.label) + '</span>' +
+            '<span class="bilgi-akordeon-alt">' + g.adet + ' işlem · ' + (acik ? 'Kapatmak için tıklayın' : 'Detay için tıklayın') + '</span>' +
+          '</span>' +
+          '<span class="bilgi-akordeon-sag">' +
+            '<span class="bilgi-akordeon-deger">' + paraFormat(g.top) + '</span>' +
+            '<span class="bilgi-akordeon-ok">' + (acik ? '▾' : '▸') + '</span>' +
+          '</span>' +
         '</button>' +
-        krediBankaHtml +
+        icerikHtml +
       '</div>';
+    }
+
+    var krediAcik = !!acikMap.kredi;
+    var krediAlt = v.donem === 'aktif'
+      ? (v.krediList.length + ' hareket · ' + (krediAcik ? 'Kapatmak için tıklayın' : 'Detay için tıklayın'))
+      : (v.donemEtiket + ' net · Güncel borç: ' + paraFormat(v.krediBorcAktif) + ' · ' + (krediAcik ? 'Kapat' : 'Detay'));
+    var krediDegerTxt = (v.krediBorc < -0.004 ? '- ' : '') + paraFormat(Math.abs(v.krediBorc));
+    var krediIcerik = '';
+    if (krediAcik) {
+      var doluKrediOps = v.krediOpList.filter(function (it) {
+        return Math.abs(it.etki) >= 0.005;
+      });
+      var doluKrediBankalar = v.krediBankalar.filter(function (b) {
+        return Math.abs(b.borc) >= 0.005;
+      });
+      var opSatirlar = doluKrediOps.length ? (
+        '<div class="bilgi-akordeon-alt-baslik">İşlem Türlerine Göre (+ borç artar, - borç azalır)</div>' +
+        doluKrediOps.map(function (it) {
+          var s = it.etki > 0.004 ? '+ ' : '- ';
+          var cls = it.etki > 0.004 ? 'eksi' : 'arti';
+          return '<div class="bilgi-akordeon-satir">' +
+            '<span><span class="bilgi-akordeon-satir-ad">' + esc(it.ad) + '</span><span class="bilgi-akordeon-satir-adet">(' + it.adet + ')</span></span>' +
+            '<span class="bilgi-akordeon-satir-tutar ' + cls + '">' + s + paraFormat(Math.abs(it.etki)) + '</span>' +
+          '</div>';
+        }).join('')
+      ) : '';
+      var bankaSatirlar = doluKrediBankalar.length ? (
+        '<div class="bilgi-akordeon-alt-baslik">Banka Bazında Kart Borcu</div>' +
+        doluKrediBankalar.map(function (b) {
+          var s = b.borc < -0.004 ? '- ' : '';
+          var cls = b.borc < 0 ? 'arti' : 'eksi';
+          return '<div class="bilgi-akordeon-satir">' +
+            '<span><span class="bilgi-akordeon-satir-ad">' + esc(b.ad) + '</span><span class="bilgi-akordeon-satir-adet">(' + b.list.length + ')</span></span>' +
+            '<span class="bilgi-akordeon-satir-tutar ' + cls + '">' + s + paraFormat(Math.abs(b.borc)) + '</span>' +
+          '</div>';
+        }).join('')
+      ) : '';
+      krediIcerik = '<div class="bilgi-akordeon-icerik">' +
+        ((opSatirlar || bankaSatirlar) ? (opSatirlar + bankaSatirlar) : '<div class="bilgi-akordeon-bos">Bu dönemde borç bakiyesi olan kredi kartı hareketi yok.</div>') +
+      '</div>';
+    }
+    var krediAkordeonHtml = '<div class="bilgi-akordeon-kart tip-kredi' + (krediAcik ? ' acik' : '') + '">' +
+      '<button type="button" class="bilgi-akordeon-bas" data-bilgi-grup="kredi" aria-expanded="' + (krediAcik ? 'true' : 'false') + '">' +
+        '<span class="bilgi-akordeon-sol">' +
+          '<span class="bilgi-akordeon-ad">KREDİ KARTLARI</span>' +
+          '<span class="bilgi-akordeon-alt">' + esc(krediAlt) + '</span>' +
+        '</span>' +
+        '<span class="bilgi-akordeon-sag">' +
+          '<span class="bilgi-akordeon-deger' + (v.krediBorc < -0.004 ? ' alacak' : '') + '">' + krediDegerTxt + '</span>' +
+          '<span class="bilgi-akordeon-ok">' + (krediAcik ? '▾' : '▸') + '</span>' +
+        '</span>' +
+      '</button>' +
+      krediIcerik +
+    '</div>';
 
     return '<div class="bilgi-panel">' +
       '<div class="bilgi-bar">' + kasaBtns + '</div>' +
@@ -1591,8 +1684,12 @@ import './client-bridge.ts';
         '</div>' +
         '<div class="bilgi-hero-deger">' + paraFormat(v.kasaNakit) + '</div>' +
       '</button>' +
-      krediSectionHtml +
-      '<div class="bilgi-kalem-grid">' + kutuHtml + '</div>' +
+      '<div class="bilgi-akordeon-list">' +
+        grupAkordeonHtml('tahsilat', 'arti') +
+        grupAkordeonHtml('gider', 'eksi') +
+        grupAkordeonHtml('odeme', 'eksi') +
+        krediAkordeonHtml +
+      '</div>' +
     '</div>';
   }
 
@@ -1655,10 +1752,42 @@ import './client-bridge.ts';
       document.getElementById('mKapat').onclick = closeModal;
       return;
     }
-    var item = v.kalemMap[key];
+    var item = v.kalemMap && v.kalemMap[key];
     if (!item) return;
     var tip = item.tip === 'gider' ? 'gider' : 'gelir';
     renderOzetDetayModal({ baslik: item.label + ' Dökümü', list: item.list, top: item.top }, alt, tip);
+  }
+
+  function gunSonuNakitHesapla(havuz, kasaFilter, kasaEtiket) {
+    var gunDelta = {};
+    havuz.forEach(function (k) {
+      if (kasaFilter !== 'hepsi' && k.kasaId !== kasaFilter) return;
+      var ne = nakitEtkisi(k);
+      if (ne === 0 || !k.tarih) return;
+      gunDelta[k.tarih] = (gunDelta[k.tarih] || 0) + ne;
+    });
+    var gunler = Object.keys(gunDelta).sort();
+    var map = {};
+    var toplam = 0;
+    gunler.forEach(function (g) {
+      toplam += gunDelta[g];
+      map[g] = toplam;
+    });
+    return { gunler: gunler, map: map, kasaEtiket: kasaEtiket };
+  }
+
+  function gunSonuNakitBul(dataObj, tarihIso) {
+    if (!dataObj || !tarihIso) return 0;
+    if (Object.prototype.hasOwnProperty.call(dataObj.map, tarihIso)) {
+      return dataObj.map[tarihIso];
+    }
+    var son = 0;
+    for (var i = 0; i < dataObj.gunler.length; i++) {
+      var g = dataObj.gunler[i];
+      if (g <= tarihIso) son = dataObj.map[g];
+      else break;
+    }
+    return son;
   }
 
   function aramaSonucHtml(bakiyeMi) {
@@ -1826,6 +1955,20 @@ import './client-bridge.ts';
     var gosterLimit = bakiyeMi ? (ui.bakiyeLimit || SAYFA_BOYUTU) : (ui.aramaLimit || SAYFA_BOYUTU);
     var gosterilenEslesen = eslesen.slice(0, gosterLimit);
 
+    var gunSonuData = null;
+    var gunSonuNotHtml = '';
+    if (!bakiyeMi) {
+      var kasaEtiketNot = kasa === 'hepsi' ? (tumKasa ? 'Tüm Kasalar' : 'Yetkili Kasalar') : kasaAd(kasa);
+      gunSonuData = gunSonuNakitHesapla(havuz, kasa, kasaEtiketNot);
+      var notTarih = bit || (eslesen.length ? eslesen[0].tarih : bugunIso());
+      var notBakiye = gunSonuNakitBul(gunSonuData, notTarih);
+      var notCls = notBakiye < -0.004 ? ' negatif' : '';
+      gunSonuNotHtml = '<div class="gun-sonu-not-bar">' +
+        '<span>Not · Gün bitiminde kasa nakit (' + tarihTr(notTarih) + ' · ' + esc(kasaEtiketNot) + ')</span>' +
+        '<span class="gun-sonu-not-tutar' + notCls + '">' + paraFormat(notBakiye) + '</span>' +
+      '</div>';
+    }
+
     var rakamlarGoster = bakiyeMi || !rozetler || ozetAcik;
 
     return '<div class="sonuc-ozet-bar">' +
@@ -1840,10 +1983,11 @@ import './client-bridge.ts';
         ) : '') +
         (rozetler ? '<button type="button" class="aksiyon-btn" id="abOzetToggle" style="padding:4px 10px; font-size:12px; margin-left:auto;">' + (bakiyeMi ? 'Kalem Özeti ' : 'Dönem Özeti ') + (ozetAcik ? '▾' : '▸') + '</button>' : '') +
       '</div>' +
+      gunSonuNotHtml +
       donemKartHtml +
       (ozetAcik && rozetler ? '<div class="arama-ozet-sag">' + rozetler + '</div>' : '') +
     '</div>' +
-    tabloHtml(gosterilenEslesen, { ters: bakiyeMi, kasaRozet: true, tfoot: tfoot, bos: 'Arama kriterine uyan kayıt bulunamadı.' }) +
+    tabloHtml(gosterilenEslesen, { ters: bakiyeMi, kasaRozet: true, tfoot: tfoot, gunSonuData: gunSonuData, bos: 'Arama kriterine uyan kayıt bulunamadı.' }) +
     dahaFazlaBarHtml(gosterilenEslesen.length, eslesen.length, bakiyeMi ? 'bakiye' : 'arama');
   }
 
@@ -4040,6 +4184,14 @@ import './client-bridge.ts';
       if (bBit) bBit.onchange = function () { ui.bilgiBit = bBit.value; render(); };
       document.querySelectorAll('[data-bilgi-detay]').forEach(function (b) {
         b.onclick = function () { bilgiDetayModalAc(b.getAttribute('data-bilgi-detay')); };
+      });
+      document.querySelectorAll('[data-bilgi-grup]').forEach(function (b) {
+        b.onclick = function () {
+          var gk = b.getAttribute('data-bilgi-grup');
+          ui.bilgiAcikGruplar = ui.bilgiAcikGruplar || {};
+          ui.bilgiAcikGruplar[gk] = !ui.bilgiAcikGruplar[gk];
+          render();
+        };
       });
     }
 

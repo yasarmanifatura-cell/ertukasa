@@ -317,18 +317,36 @@
     background: #fff; border: 1px solid #c7daed; border-radius: 10px;
     padding: 14px; margin-bottom: 12px; box-shadow: 0 2px 10px rgba(14, 34, 57, 0.05);
   }
-  .bilgi-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
-  .bilgi-bar.donem-bar-oz { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #e2ecf6; }
+  .bilgi-bar {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 6px; align-items: stretch; margin-bottom: 10px;
+  }
+  .bilgi-bar.donem-bar-oz {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #e2ecf6;
+  }
   .bilgi-btn {
-    padding: 7px 12px; font-size: 13px; font-weight: 600; border: 1px solid #bfd3e7;
-    border-radius: 7px; background: #f6faff; color: #24405e; cursor: pointer; white-space: nowrap; transition: 0.12s;
+    width: 100%; min-width: 0; padding: 8px 8px; font-size: 13px; font-weight: 600;
+    border: 1px solid #bfd3e7; border-radius: 7px; background: #f6faff; color: #24405e;
+    cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-align: center; transition: 0.12s; display: flex; align-items: center; justify-content: center;
   }
   .bilgi-btn:hover { background: #e8f2fd; border-color: #8eb5dd; }
   .bilgi-btn.aktif { background: #1565c0; color: #fff; border-color: #0f4c92; font-weight: 700; }
   .bilgi-btn.donem.aktif { background: #0e2239; color: #fff; border-color: #0e2239; }
-  .bilgi-tarih-wrap { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .bilgi-tarih-wrap {
+    grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center; gap: 6px; width: 100%; margin-top: 2px;
+  }
   .bilgi-tarih-wrap input[type="date"] {
-    padding: 6px 8px; font-size: 13px; border: 1px solid #bfd3e7; border-radius: 6px; color: #0e2239; background: #fff;
+    width: 100%; min-width: 0; box-sizing: border-box;
+    padding: 7px 8px; font-size: 13px; border: 1px solid #bfd3e7; border-radius: 6px; color: #0e2239; background: #fff;
+  }
+  @media (max-width: 720px) {
+    .bilgi-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bilgi-bar:not(.donem-bar-oz) > .bilgi-btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .bilgi-bar.donem-bar-oz { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .bilgi-btn { padding: 8px 4px; font-size: 12px; }
   }
   .bilgi-hero-kart {
     width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
@@ -393,6 +411,77 @@
   .bilgi-kredi-chip-tutar { font-size: 14.5px; font-weight: 700; color: #b42b27; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .bilgi-kredi-chip-tutar.sifir { color: #47627e; }
   .bilgi-kredi-chip-tutar.alacak { color: #0f6e42; }
+  .bilgi-akordeon-list { display: flex; flex-direction: column; gap: 10px; }
+  .bilgi-akordeon-kart {
+    border: 1px solid #c9dbec; border-radius: 10px; background: #fff; overflow: hidden;
+    border-left: 5px solid #1565c0; transition: box-shadow 0.14s, border-color 0.14s;
+  }
+  .bilgi-akordeon-kart.acik { box-shadow: 0 4px 14px rgba(14, 34, 57, 0.08); }
+  .bilgi-akordeon-kart.tip-tahsilat { border-left-color: #0f7644; }
+  .bilgi-akordeon-kart.tip-gider { border-left-color: #b42b27; }
+  .bilgi-akordeon-kart.tip-odeme { border-left-color: #c2410c; }
+  .bilgi-akordeon-kart.tip-kredi { border-left-color: #4f46a5; }
+  .bilgi-akordeon-bas {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 15px 18px; border: none; background: #f8fbff; cursor: pointer; text-align: left; transition: background 0.12s;
+  }
+  .bilgi-akordeon-bas:hover { background: #edf4fc; }
+  .bilgi-akordeon-kart.tip-tahsilat .bilgi-akordeon-bas { background: #f4fbf7; }
+  .bilgi-akordeon-kart.tip-tahsilat .bilgi-akordeon-bas:hover { background: #e8f7ee; }
+  .bilgi-akordeon-kart.tip-gider .bilgi-akordeon-bas { background: #fef6f5; }
+  .bilgi-akordeon-kart.tip-gider .bilgi-akordeon-bas:hover { background: #fceceb; }
+  .bilgi-akordeon-kart.tip-odeme .bilgi-akordeon-bas { background: #fff7f2; }
+  .bilgi-akordeon-kart.tip-odeme .bilgi-akordeon-bas:hover { background: #ffede2; }
+  .bilgi-akordeon-kart.tip-kredi .bilgi-akordeon-bas { background: #f6f5ff; }
+  .bilgi-akordeon-kart.tip-kredi .bilgi-akordeon-bas:hover { background: #eeecfc; }
+  .bilgi-akordeon-sol { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .bilgi-akordeon-ad { font-size: clamp(16px, 1.8vw, 19px); font-weight: 700; color: #0e2239; letter-spacing: 0.2px; }
+  .bilgi-akordeon-alt { font-size: 12.5px; color: #54708f; font-weight: 600; }
+  .bilgi-akordeon-sag { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .bilgi-akordeon-deger {
+    font-size: clamp(20px, 2.4vw, 26px); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: #0e2239;
+  }
+  .bilgi-akordeon-kart.tip-tahsilat .bilgi-akordeon-deger { color: #0f6e42; }
+  .bilgi-akordeon-kart.tip-gider .bilgi-akordeon-deger { color: #b42b27; }
+  .bilgi-akordeon-kart.tip-odeme .bilgi-akordeon-deger { color: #b43c09; }
+  .bilgi-akordeon-kart.tip-kredi .bilgi-akordeon-deger { color: #3c3489; }
+  .bilgi-akordeon-kart.tip-kredi .bilgi-akordeon-deger.alacak { color: #0f6e42; }
+  .bilgi-akordeon-ok { font-size: 14px; color: #4f6a87; font-weight: 700; width: 18px; text-align: center; }
+  .bilgi-akordeon-icerik {
+    border-top: 1px solid #e1ebf5; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 6px; background: #ffffff;
+  }
+  .bilgi-akordeon-alt-baslik {
+    font-size: 11px; font-weight: 700; color: #54708f; text-transform: uppercase; letter-spacing: 0.3px;
+    padding: 4px 4px 2px; margin-top: 2px;
+  }
+  .bilgi-akordeon-satir {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; border-radius: 7px; background: #f8fbff; border: 1px solid #e1ebf5;
+  }
+  .bilgi-akordeon-satir-ad { font-size: 14px; font-weight: 600; color: #16304c; }
+  .bilgi-akordeon-satir-adet { font-size: 11.5px; color: #5e7894; font-weight: 600; margin-left: 6px; }
+  .bilgi-akordeon-satir-tutar { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: #0e2239; }
+  .bilgi-akordeon-satir-tutar.arti { color: #0f6e42; }
+  .bilgi-akordeon-satir-tutar.eksi { color: #b42b27; }
+  .bilgi-akordeon-satir-tutar.kredi { color: #3c3489; }
+  .bilgi-akordeon-bos { font-size: 12.5px; color: #6c8197; padding: 6px 8px; }
+  .gun-sonu-not-bar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    padding: 8px 12px; border-radius: 7px; background: #e8f2fd; border: 1px solid #b8d4f0;
+    color: #103b6b; font-size: 13px; font-weight: 600;
+  }
+  .gun-sonu-not-tutar { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: #0b4a2f; }
+  .gun-sonu-not-tutar.negatif { color: #b42b27; }
+  tr.gun-sonu-satir td {
+    background: #eef5fc !important; border-top: 1px solid #bfd7ef; border-bottom: 2px solid #b0cceb;
+    padding: 7px 12px; font-size: 12.5px; color: #164473; font-weight: 600;
+  }
+  .gun-sonu-satir-ic { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .gun-sonu-kart {
+    background: #eef5fc; border: 1px solid #bfd7ef; border-radius: 7px; padding: 8px 12px;
+    margin: 4px 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12.5px; font-weight: 600; color: #164473;
+  }
   .kredi-etki-uyari {
     margin-bottom: 8px; padding: 6px 10px; background: #f3f2ff; border: 1px solid #cbc9ea;
     border-radius: 6px; font-size: 12px; color: #2b246b; font-weight: 600;
@@ -402,6 +491,8 @@
     .bilgi-hero-kart { padding: 15px 16px; }
     .bilgi-kutu { padding: 12px 14px; }
     .bilgi-kredi-bankalar { grid-template-columns: 1fr; }
+    .bilgi-akordeon-bas { padding: 13px 14px; }
+    .bilgi-akordeon-satir { padding: 8px 10px; }
   }
   .ozet-chip-etiket { font-size: 11px; font-weight: 700; color: #47627e; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; gap: 6px; letter-spacing: 0.2px; }
   .ozet-chip-deger { font-size: 15.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #0e2239; }
