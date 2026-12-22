@@ -15,6 +15,7 @@ import './client-bridge.ts';
     { key: 'odeme', icon: '', label: 'ÖDEME', short: 'ÖDEME' },
     { key: 'gider', icon: '', label: 'GİDER', short: 'GİDER' },
     { key: 'banka', icon: '', label: 'BANKA', short: 'BANKA' },
+    { key: 'kredi', icon: '', label: 'KREDİ KARTI', short: 'KREDİ K.' },
     { key: 'bakiye', icon: '', label: 'BAKİYE İŞLEMLERİ', short: 'BAKİYE' },
     { key: 'kasa', icon: '', label: 'KASA TRANSFERİ', short: 'KASA TRANSFER', managerOnly: true }
   ];
@@ -42,10 +43,14 @@ import './client-bridge.ts';
     { id: 'bankadan-cekilen', cat: 'banka', btn: '⇄ BANKADAN ÇEKİLEN', name: 'Bankadan Çekilen', tur: 'transfer', bank: 'evet', saha: false },
     { id: 'banka-transfer', cat: 'banka', btn: '⇄ BANKA TRANSFER', name: 'Banka Transfer', tur: 'transfer', bank: 'cift', saha: false },
     { id: 'pos-tahsilati', cat: 'banka', btn: '⇄ POS TAHSİLATI', name: 'POS Tahsilatı', tur: 'transfer', bank: 'evet', saha: false },
-    { id: 'visa-kart-odemesi', cat: 'banka', btn: '⇄ VİSA KART ÖDEMESİ', name: 'Visa Kart Ödemesi', tur: 'transfer', bank: 'evet', saha: false },
     { id: 'cek-senet-tahsilati', cat: 'banka', btn: '⇄ ÇEK SENET TAHSİLATI', name: 'Çek Senet Tahsilatı', tur: 'transfer', bank: 'evet', saha: false },
     { id: 'cek-senet-odemesi', cat: 'banka', btn: '⇄ ÇEK SENET ÖDEMESİ', name: 'Çek Senet Ödemesi', tur: 'transfer', bank: 'evet', saha: false },
     { id: 'banka-bakiye-duzelt', cat: 'banka', btn: 'BAKİYE DÜZELT', name: 'Banka Bakiye Düzelt', tur: 'transfer', bank: 'evet', saha: false },
+
+    { id: 'kk-nakit-cekim', cat: 'kredi', btn: '+ NAKİT ÇEKİM', name: 'Kart Nakit Çekim', tur: 'kredi', bank: 'evet', saha: false },
+    { id: 'kk-nakit-yatirma', cat: 'kredi', btn: '- NAKİT YATIRMA', name: 'Kart Nakit Yatırma', tur: 'kredi', bank: 'evet', saha: false },
+    { id: 'kk-kredi-kullanim', cat: 'kredi', btn: '+ KREDİ KULLANIM', name: 'Kart Kredi Kullanım', tur: 'kredi', bank: 'evet', saha: false },
+    { id: 'kk-hesaptan-odeme', cat: 'kredi', btn: '- HESAPTAN ÖDEME', name: 'Kart Hesaptan Ödeme', tur: 'kredi', bank: 'evet', saha: false },
 
     { id: 'satin-alma', cat: 'bakiye', btn: '+ SATIN ALMA', name: 'Satın Alma', tur: 'bakiye', bank: 'hayir', saha: false },
     { id: 'satis', cat: 'bakiye', btn: '- SATIŞ', name: 'Satış', tur: 'bakiye', bank: 'hayir', saha: false },
@@ -269,6 +274,7 @@ import './client-bridge.ts';
     seciliKayitId: null,
     mobilOzetAcik: false,
     kasalarAcik: false,
+    kasalarKullaniciTercih: null,
     sadeceIslenmeyen: false,
     islemLimit: SAYFA_BOYUTU,
     bilgiAcik: false,
@@ -315,7 +321,8 @@ import './client-bridge.ts';
     var kaynakDef = gonderenler[0] || null;
     ui.sekme = 'islem';
     ui.duzId = null;
-    ui.kasalarAcik = false;
+    ui.kasalarKullaniciTercih = null;
+    ui.kasalarAcik = masaustuYoneticiKasaVarsayilan();
     ui.aciklama = '';
     ui.aciklamaNot = '';
     ui.tutar = '';
@@ -419,6 +426,9 @@ import './client-bridge.ts';
     }
     resetUiForCompany();
     var kasaRestored = restoreUiViewState(activeCompanyId);
+    if (ui.kasalarKullaniciTercih === null) {
+      ui.kasalarAcik = masaustuYoneticiKasaVarsayilan();
+    }
     var oncelikId = kulIslemKasaId();
     if (oncelikId !== '__aktif__' && (!kasaRestored || kulIslemKasaKilitli())) {
       var oncelikKasa = erisilebilirKasalar().find(function (r) { return r.id === oncelikId; });
@@ -518,6 +528,10 @@ import './client-bridge.ts';
   }
   function isYonetici() { return aktifKul().rol === 'yonetici'; }
   function isAnaYonetici(u) { u = u || aktifKul(); return Boolean(u && u.id === 'u_admin'); }
+  function masaustuYoneticiKasaVarsayilan() {
+    var desktop = typeof window !== 'undefined' && window.innerWidth > 768;
+    return Boolean(desktop && isYonetici() && erisilebilirKasalar().length > 1);
+  }
   function getKisiYetki(u) {
     u = u || aktifKul();
     if (!u || !data.yetkiAyar || !data.yetkiAyar.kisiYetki) return {};
@@ -778,8 +792,8 @@ import './client-bridge.ts';
   function nakitEtkisi(k) {
     if (k.tur === 'bakiye') return 0;
     var t = Number(k.tutar) || 0;
-    if (k.ad === 'Nakit Tahsilat' || k.ad === 'Bankadan Çekilen' || k.ad === 'Kasa Transferi (Gelen)') return t;
-    if (k.ad === 'Nakit Ödeme' || k.ad === 'Nakit Gider' || k.ad === 'Bankaya Yatan' || k.ad === 'Kasa Transferi (Giden)') return -t;
+    if (k.ad === 'Nakit Tahsilat' || k.ad === 'Bankadan Çekilen' || k.ad === 'Kart Nakit Çekim' || k.ad === 'Kasa Transferi (Gelen)') return t;
+    if (k.ad === 'Nakit Ödeme' || k.ad === 'Nakit Gider' || k.ad === 'Bankaya Yatan' || k.ad === 'Kart Nakit Yatırma' || k.ad === 'Kasa Transferi (Giden)') return -t;
     return 0;
   }
   function kasaNakitBakiye(kasa) {
@@ -787,6 +801,25 @@ import './client-bridge.ts';
       if (k.kasaId !== kasa.id || k.teslimEdildi) return s;
       return s + nakitEtkisi(k);
     }, 0);
+  }
+  function krediKartiBorcEtkisi(k) {
+    var t = Number(k.tutar) || 0;
+    if (
+      k.ad === 'Kart Nakit Çekim' ||
+      k.ad === 'Kart Kredi Kullanım' ||
+      k.ad === 'Visa Ödeme' ||
+      k.ad === 'Visa Gider'
+    ) {
+      return t;
+    }
+    if (
+      k.ad === 'Kart Nakit Yatırma' ||
+      k.ad === 'Kart Hesaptan Ödeme' ||
+      k.ad === 'Visa Kart Ödemesi'
+    ) {
+      return -t;
+    }
+    return 0;
   }
   function bankaHesaplananBakiye(bankaAdi, haricId) {
     if (!bankaAdi) return 0;
@@ -799,10 +832,10 @@ import './client-bridge.ts';
         return sum;
       }
       if (k.banka !== bankaAdi) return sum;
-      if (k.ad === 'Bankaya Gelen' || k.ad === 'Bankaya Yatan' || k.ad === 'POS Tahsilatı' || k.ad === 'Çek Senet Tahsilatı' || k.ad === 'Banka Bakiye Düzelt (+)') {
+      if (k.ad === 'Bankaya Gelen' || k.ad === 'Bankaya Yatan' || k.ad === 'POS Tahsilatı' || k.ad === 'Çek Senet Tahsilatı' || k.ad === 'Kart Kredi Kullanım' || k.ad === 'Banka Bakiye Düzelt (+)') {
         return sum + t;
       }
-      if (k.ad === 'Havale Ödeme' || k.ad === 'Banka Gider' || k.ad === 'Banka Kesintiler' || k.ad === 'Bankadan Çekilen' || k.ad === 'Visa Kart Ödemesi' || k.ad === 'Çek Senet Ödemesi' || k.ad === 'Banka Bakiye Düzelt (-)') {
+      if (k.ad === 'Havale Ödeme' || k.ad === 'Banka Gider' || k.ad === 'Banka Kesintiler' || k.ad === 'Bankadan Çekilen' || k.ad === 'Visa Kart Ödemesi' || k.ad === 'Kart Hesaptan Ödeme' || k.ad === 'Çek Senet Ödemesi' || k.ad === 'Banka Bakiye Düzelt (-)') {
         return sum - t;
       }
       return sum;
@@ -850,7 +883,7 @@ import './client-bridge.ts';
   function normalIsaret(k) {
     if (k.tur === 'gelir') return '+';
     if (k.tur === 'gider' || k.tur === 'odeme') return '-';
-    if (k.tur === 'transfer') return '⇄';
+    if (k.tur === 'transfer' || k.tur === 'kredi') return '⇄';
     return ['Satın Alma', 'Devir', 'Alacak Ekle'].indexOf(k.ad) !== -1 ? '+' : '-';
   }
   function tersIsaret(k) {
@@ -979,6 +1012,7 @@ import './client-bridge.ts';
       var s = ters ? tersIsaret(k) : normalIsaret(k);
       var et = 'etiket-gelir', tu = 'tutar-gelir';
       if (k.tur === 'bakiye' && !ters) { et = 'etiket-bakiye'; tu = 'tutar-bakiye'; }
+      else if (k.tur === 'kredi') { et = 'etiket-kredi'; tu = 'tutar-kredi'; }
       else if (k.tur === 'odeme' && !ters) { et = 'etiket-odeme'; tu = 'tutar-odeme'; }
       else if (s === '-') { et = 'etiket-gider'; tu = 'tutar-gider'; }
       else if (s === '⇄') { et = 'etiket-transfer'; tu = 'tutar-transfer'; }
@@ -1218,7 +1252,7 @@ import './client-bridge.ts';
             aliciKasalar.map(function (r) { return '<option value="' + esc(r.id) + '"' + (ui.hedefKasa === r.id ? ' selected' : '') + '>Alıcı: ' + esc(r.ad) + '</option>'; }).join('') +
           '</select>';
       } else {
-        var ilk = curOp.bank === 'hayir' ? '-- Kasa (Nakit) --' : (curOp.bank === 'opsiyonel' ? '-- Portföy / Elden --' : (curOp.bank === 'cift' ? '-- Çıkan Banka --' : '-- Banka Seçiniz --'));
+        var ilk = curOp.bank === 'hayir' ? '-- Kasa (Nakit) --' : (curOp.bank === 'opsiyonel' ? '-- Portföy / Elden --' : (curOp.bank === 'cift' ? '-- Çıkan Banka --' : (curOp.cat === 'kredi' ? '-- Kart / Banka Seçiniz --' : '-- Banka Seçiniz --')));
         hesapHtml = '<select id="fBanka" class="' + (curOp.bank !== 'hayir' ? 'aktif-banka' : '') + '"' + (curOp.bank === 'hayir' ? ' disabled' : '') + '><option value="">' + ilk + '</option>' + bankaOpt + '</select>';
         if (curOp.bank === 'cift') {
           hesapHtml += '<select id="fHedefBanka" class="hedef-banka"><option value="">-- Hedef Banka --</option>' + bankaOpt + '</select>';
@@ -1247,6 +1281,17 @@ import './client-bridge.ts';
             (!anaKasaYetkili() ? ' (Ana Kasa yetkiniz olmadığı için Ana Kasa ile transfer yapılamaz.)' : '') +
           '</div>'
         : '';
+      var krediAciklamaMap = {
+        'kk-nakit-cekim': 'Nakit avans çekimi: Kredi kartı borcu artar, kasa nakdi artar.',
+        'kk-nakit-yatirma': 'Kasadan karta nakit yatırma: Kredi kartı borcu azalır, kasa nakdi azalır.',
+        'kk-kredi-kullanim': 'Kredi kartından kredi kullanımı: Kredi kartı borcu artar, seçili banka hesabı artar.',
+        'kk-hesaptan-odeme': 'Banka hesabından kart ödemesi: Kredi kartı borcu azalır, seçili banka hesabı azalır.',
+        'visa-odeme': 'Visa ödemesi: Seçili bankanın kredi kartı borcu artar.',
+        'visa-gider': 'Visa gider: Seçili bankanın kredi kartı borcu artar.'
+      };
+      var krediEtkiUyari = krediAciklamaMap[curOp.id]
+        ? '<div class="kredi-etki-uyari">' + esc(krediAciklamaMap[curOp.id]) + '</div>'
+        : '';
       var cariBilgiHtml = '<div id="fCariBakiyeBilgi">' + cariIpucuHtml(ui.aciklama) + '</div>';
 
       formHtml =
@@ -1260,7 +1305,7 @@ import './client-bridge.ts';
               '<span class="form-etiket" style="margin:0;">' + (duzeltMod ? '2. Tarih, Banka ve Güncel Banka Bakiyesini Girin' : '2. Tarih, Banka, Açıklama ve Tutar Girin') + '</span>' +
               '<span class="secili-islem-rozet">' + esc(curOp.name) + '</span>' +
             '</div>' +
-            kasaSabitUyari + transferKuralUyari +
+            kasaSabitUyari + transferKuralUyari + krediEtkiUyari +
             '<div class="giris-satiri">' +
               '<div class="tarih-banka-grup">' +
                 '<input type="date" id="fTarih" value="' + esc(ui.tarih) + '">' +
@@ -1369,6 +1414,10 @@ import './client-bridge.ts';
     var nakitList = [];
     var kasaNakit = 0;
     var aktifKasaNakit = 0;
+    var krediList = [];
+    var krediBorc = 0;
+    var krediBorcAktif = 0;
+    var krediBankaMap = {};
     var kalemMap = {};
     var anaKalemler = [
       { key: 'Nakit Tahsilat', label: 'Nakit Tahsilat', tip: 'gelir', zorunlu: true },
@@ -1383,6 +1432,7 @@ import './client-bridge.ts';
     });
 
     function kalemTipiBul(k) {
+      if (k.tur === 'kredi') return 'kredi';
       if (k.tur === 'transfer') return 'transfer';
       if (k.tur === 'gider' || k.tur === 'odeme') return 'gider';
       if (k.ad === 'Visa Tahsilat' || k.ad === 'Mail Order Tahsilat') return 'visa';
@@ -1395,6 +1445,18 @@ import './client-bridge.ts';
       var neAktif = nakitEtkisi(k);
       if (!k.teslimEdildi) {
         aktifKasaNakit += neAktif;
+      }
+      var kkEtki = krediKartiBorcEtkisi(k);
+      if (kkEtki !== 0) {
+        krediBorcAktif += kkEtki;
+        if (donem === 'aktif' || ((!aralik.bas || k.tarih >= aralik.bas) && (!aralik.bit || k.tarih <= aralik.bit))) {
+          krediBorc += kkEtki;
+          krediList.push(k);
+          var bkAd = k.banka || 'Banka Belirtilmemiş';
+          if (!krediBankaMap[bkAd]) krediBankaMap[bkAd] = { ad: bkAd, borc: 0, list: [] };
+          krediBankaMap[bkAd].borc += kkEtki;
+          krediBankaMap[bkAd].list.push(k);
+        }
       }
       if (donem === 'aktif') {
         if (k.teslimEdildi) return;
@@ -1413,6 +1475,10 @@ import './client-bridge.ts';
       }
       kalemMap[ad].top += Number(k.tutar) || 0;
       kalemMap[ad].list.push(k);
+    });
+
+    var krediBankalar = Object.keys(krediBankaMap).map(function (bn) { return krediBankaMap[bn]; }).sort(function (a, b) {
+      return Math.abs(b.borc) - Math.abs(a.borc);
     });
 
     var kutular = [];
@@ -1437,6 +1503,11 @@ import './client-bridge.ts';
       kasaNakit: kasaNakit,
       aktifKasaNakit: aktifKasaNakit,
       nakitList: nakitList,
+      krediBorc: krediBorc,
+      krediBorcAktif: krediBorcAktif,
+      krediList: krediList,
+      krediBankalar: krediBankalar,
+      krediBankaMap: krediBankaMap,
       kutular: kutular,
       kalemMap: kalemMap
     };
@@ -1482,6 +1553,34 @@ import './client-bridge.ts';
       '</button>';
     }).join('');
 
+    var krediAlt = v.donem === 'aktif'
+      ? (v.krediList.length + ' kart hareketi · Detay için tıklayın')
+      : (v.donemEtiket + ' net değişim · Güncel toplam borç: ' + paraFormat(v.krediBorcAktif));
+    var krediDegerTxt = (v.krediBorc < -0.004 ? '- ' : '') + paraFormat(Math.abs(v.krediBorc));
+    var krediBankaHtml = v.krediBankalar.length ? (
+      '<div class="bilgi-kredi-bankalar">' +
+        v.krediBankalar.map(function (b) {
+          var cls = Math.abs(b.borc) < 0.005 ? 'sifir' : (b.borc < 0 ? 'alacak' : '');
+          var txt = (b.borc < -0.004 ? '- ' : '') + paraFormat(Math.abs(b.borc));
+          return '<button type="button" class="bilgi-kredi-chip" data-bilgi-detay="__kredi_banka__:' + esc(b.ad) + '">' +
+            '<span><span class="bilgi-kredi-chip-ad">' + esc(b.ad) + '</span><span class="bilgi-kredi-chip-say">' + b.list.length + ' hareket · Detay</span></span>' +
+            '<span class="bilgi-kredi-chip-tutar ' + cls + '">' + txt + '</span>' +
+          '</button>';
+        }).join('') +
+      '</div>'
+    ) : '';
+    var krediSectionHtml =
+      '<div class="bilgi-kredi-bolum">' +
+        '<button type="button" class="bilgi-kredi-ust" data-bilgi-detay="__kredi__">' +
+          '<div>' +
+            '<div class="bilgi-kredi-baslik">Kredi Kartları · ' + (v.donem === 'aktif' ? 'Toplam Kart Borcu' : 'Dönem Kart Borcu Hareketi') + '</div>' +
+            '<div class="bilgi-kredi-alt">' + esc(krediAlt) + '</div>' +
+          '</div>' +
+          '<div class="bilgi-kredi-deger' + (v.krediBorc < -0.004 ? ' alacak' : '') + '">' + krediDegerTxt + '</div>' +
+        '</button>' +
+        krediBankaHtml +
+      '</div>';
+
     return '<div class="bilgi-panel">' +
       '<div class="bilgi-bar">' + kasaBtns + '</div>' +
       '<div class="bilgi-bar donem-bar-oz">' + donemBtns + tarihHtml + '</div>' +
@@ -1492,6 +1591,7 @@ import './client-bridge.ts';
         '</div>' +
         '<div class="bilgi-hero-deger">' + paraFormat(v.kasaNakit) + '</div>' +
       '</button>' +
+      krediSectionHtml +
       '<div class="bilgi-kalem-grid">' + kutuHtml + '</div>' +
     '</div>';
   }
@@ -1521,6 +1621,36 @@ import './client-bridge.ts';
         '<div class="modal-ust"><h2>' + (v.donem === 'aktif' ? 'Kasada Kalan Nakit Dökümü' : 'Dönem Nakit Hareketleri') + ' (' + esc(alt) + ')</h2><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
         '<div class="tablo-sarmal" style="display:block;"><table><thead><tr><th>Tarih / Saat</th><th>İşlem</th><th>Açıklama</th><th style="text-align:right;">Nakit Etkisi</th></tr></thead><tbody>' + rows + '</tbody>' +
         '<tfoot class="arama-tfoot"><tr><td colspan="3" style="text-align:right;">NET TOPLAM (' + v.nakitList.length + ' kayıt):</td><td style="text-align:right;">' + paraFormat(v.kasaNakit) + '</td></tr></tfoot></table></div>'
+      );
+      document.getElementById('mKapat').onclick = closeModal;
+      return;
+    }
+    if (key === '__kredi__' || key.indexOf('__kredi_banka__:') === 0) {
+      var bankaSec = key.indexOf('__kredi_banka__:') === 0 ? key.slice('__kredi_banka__:'.length) : '';
+      var kkList = bankaSec
+        ? ((v.krediBankaMap[bankaSec] && v.krediBankaMap[bankaSec].list) || [])
+        : v.krediList;
+      var kkTop = bankaSec
+        ? ((v.krediBankaMap[bankaSec] && v.krediBankaMap[bankaSec].borc) || 0)
+        : v.krediBorc;
+      var kkRows = kkList.slice().sort(function (a, b) {
+        return b.tarih > a.tarih ? 1 : b.tarih < a.tarih ? -1 : b.id - a.id;
+      }).map(function (k) {
+        var ke = krediKartiBorcEtkisi(k);
+        var cls = ke >= 0 ? 'tutar-gider' : 'tutar-gelir';
+        var s = ke >= 0 ? '+ ' : '- ';
+        var saat = kayitSaat(k);
+        return '<tr><td>' + tarihTr(k.tarih) + (saat ? '<div class="kayit-saat">' + saat + '</div>' : '') + '</td>' +
+          '<td><strong>' + esc(k.ad) + '</strong>' + (k.banka ? '<div style="font-size:11px; color:#3c3489; font-weight:600;">' + esc(k.banka) + '</div>' : '') + (v.secKasa === 'hepsi' ? '<div style="font-size:11px; color:#54708f;">' + esc(kasaAd(k.kasaId)) + '</div>' : '') + '</td>' +
+          '<td>' + esc(k.aciklama || '-') + '</td>' +
+          '<td class="' + cls + '">' + s + paraFormat(Math.abs(ke)) + '</td></tr>';
+      }).join('') || '<tr><td colspan="4" style="text-align:center; color:#888;">Kredi kartı hareketi yok.</td></tr>';
+      var baslik = bankaSec ? (bankaSec + ' · Kredi Kartı Dökümü') : 'Kredi Kartları Toplam Borç Dökümü';
+      showModal(
+        '<div class="modal-ust"><h2>' + esc(baslik) + ' (' + esc(alt) + ')</h2><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
+        '<div style="font-size:12px; color:#47627e; margin-bottom:8px;"><strong>+</strong> işareti kredi kartı borcunu artırır (Nakit Çekim, Kredi Kullanım, Visa Ödeme, Visa Gider); <strong>-</strong> işareti borcu azaltır (Nakit Yatırma, Hesaptan Ödeme).</div>' +
+        '<div class="tablo-sarmal" style="display:block;"><table><thead><tr><th>Tarih / Saat</th><th>İşlem / Kart</th><th>Açıklama</th><th style="text-align:right;">Borç Etkisi</th></tr></thead><tbody>' + kkRows + '</tbody>' +
+        '<tfoot class="arama-tfoot"><tr><td colspan="3" style="text-align:right;">NET KART BORCU (' + kkList.length + ' kayıt):</td><td style="text-align:right;">' + ((kkTop < -0.004 ? '- ' : '') + paraFormat(Math.abs(kkTop))) + '</td></tr></tfoot></table></div>'
       );
       document.getElementById('mKapat').onclick = closeModal;
       return;
@@ -1656,6 +1786,7 @@ import './client-bridge.ts';
       { key: 'odeme', label: 'ÖDEME' },
       { key: 'gider', label: 'GİDER' },
       { key: 'banka', label: 'BANKA' },
+      { key: 'kredi', label: 'KREDİ KARTI' },
       { key: 'bakiye', label: 'BAKİYE' },
       { key: 'kasa', label: 'KASA TRANSFERİ' },
       { key: 'diger', label: 'DİĞER' }
@@ -1753,7 +1884,9 @@ import './client-bridge.ts';
       );
     }).map(function (o) {
       return '<option value="' + esc(o.name) + '"' + (tur === o.name ? ' selected' : '') + '>' + esc(o.name) + '</option>';
-    }).join('');
+    }).join('') + (data.kayitlar.some(function (x) { return x.ad === 'Visa Kart Ödemesi'; })
+      ? '<option value="Visa Kart Ödemesi"' + (tur === 'Visa Kart Ödemesi' ? ' selected' : '') + '>Visa Kart Ödemesi (Eski)</option>'
+      : '');
     var kasaOpts = kasaList.length === 0
       ? '<option value="__none__">Yetkili Kasa Yok</option>'
       : (kasaList.length > 1 ? '<option value="hepsi"' + (kasa === 'hepsi' ? ' selected' : '') + '>Tüm Kasalar</option>' : '') +
@@ -3836,6 +3969,9 @@ import './client-bridge.ts';
           var hedefBak = oncekiBak + (k.ad === 'Banka Bakiye Düzelt (-)' ? -Number(k.tutar || 0) : Number(k.tutar || 0));
           ui.tutar = numToInput(Number(Math.max(0, hedefBak).toFixed(2)));
           ui.bakiyeDuzeltKesinti = 'hayir';
+        } else if (k.ad === 'Visa Kart Ödemesi') {
+          ui.kat = 'kredi'; ui.opId = 'kk-hesaptan-odeme';
+          ui.tutar = numToInput(k.tutar);
         } else {
           var op = OPERATIONS.find(function (o) { return o.name === k.ad; });
           if (op) { ui.kat = op.cat; ui.opId = op.id; }
@@ -4001,12 +4137,21 @@ import './client-bridge.ts';
         ui.aciklama = val;
         guncelleCariIpucuAlani(val);
       }, function () {
+        var n = document.getElementById('fAciklamaNot');
+        if (n) { n.focus(); return; }
         var t = document.getElementById('fTutar'); if (t) t.focus();
       }, { renderItem: cariOneriItemHtml });
       guncelleCariIpucuAlani(ui.aciklama);
       var fNot = document.getElementById('fAciklamaNot');
       if (fNot) {
         fNot.oninput = function () { ui.aciklamaNot = fNot.value; };
+        fNot.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            var t = document.getElementById('fTutar');
+            if (t) { t.focus(); if (t.select) t.select(); }
+          }
+        });
       }
       var ft = document.getElementById('fTutar');
       if (ft) {
@@ -4258,6 +4403,9 @@ import './client-bridge.ts';
               var hedefBak = oncekiBak + (k.ad === 'Banka Bakiye Düzelt (-)' ? -Number(k.tutar || 0) : Number(k.tutar || 0));
               ui.tutar = numToInput(Number(Math.max(0, hedefBak).toFixed(2)));
               ui.bakiyeDuzeltKesinti = 'hayir';
+            } else if (k.ad === 'Visa Kart Ödemesi') {
+              ui.kat = 'kredi'; ui.opId = 'kk-hesaptan-odeme';
+              ui.tutar = numToInput(k.tutar);
             } else {
               var op = OPERATIONS.find(function (o) { return o.name === k.ad; });
               if (op) { ui.kat = op.cat; ui.opId = op.id; }
@@ -4720,7 +4868,9 @@ import './client-bridge.ts';
     var b = ev.target.closest('[data-sekme]');
     if (!b) return;
     ui.sekme = b.getAttribute('data-sekme');
-    ui.kasalarAcik = false;
+    if (ui.sekme === 'islem') {
+      ui.kasalarAcik = ui.kasalarKullaniciTercih !== null ? ui.kasalarKullaniciTercih : masaustuYoneticiKasaVarsayilan();
+    }
     ui.seciliKayitId = null;
     if (ui.sekme === 'islem') {
       if (kulIslemKasaKilitli()) {
@@ -4760,6 +4910,7 @@ import './client-bridge.ts';
     var toggleBtn = ev.target.closest('#kasalarToggleBtn');
     if (toggleBtn) {
       ui.kasalarAcik = !ui.kasalarAcik;
+      ui.kasalarKullaniciTercih = ui.kasalarAcik;
       renderTop();
       return;
     }
@@ -4780,6 +4931,108 @@ import './client-bridge.ts';
       save(); render(); return;
     }
     if (ev.target.closest('#teslimBtn')) { teslimModalAc(); return; }
+  });
+
+  // Bilgisayarda sekmeler arası yön tuşları ile gezinme
+  document.addEventListener('keydown', function (ev) {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight' && ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+    var appEl = document.getElementById('appRoot');
+    if (!appEl || appEl.style.display === 'none') return;
+    var modalEl = document.getElementById('modalContainer');
+    if (modalEl && modalEl.innerHTML.trim()) return;
+
+    var ae = document.activeElement;
+    var tag = ae && ae.tagName ? ae.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ae && ae.isContentEditable)) return;
+
+    function cycleBtns(container, itemSel, delta, refSelBuilder) {
+      if (!container) return false;
+      var btns = Array.prototype.slice.call(container.querySelectorAll(itemSel));
+      if (!btns.length) return false;
+      var curIdx = btns.indexOf(ae);
+      if (curIdx === -1) {
+        curIdx = btns.findIndex(function (el) { return el.classList.contains('aktif') || el.classList.contains('acik'); });
+      }
+      if (curIdx === -1) curIdx = 0;
+      var nextIdx = (curIdx + delta + btns.length) % btns.length;
+      var target = btns[nextIdx];
+      var refSel = refSelBuilder(target);
+      target.click();
+      setTimeout(function () {
+        var el = refSel ? document.querySelector(refSel) : null;
+        if (el && el.focus) el.focus();
+      }, 0);
+      return true;
+    }
+
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+      var delta = ev.key === 'ArrowRight' ? 1 : -1;
+      if (ae && ae.matches && ae.matches('.grup-baslik')) {
+        ev.preventDefault();
+        cycleBtns(ae.closest('.islem-gruplari-grid'), '.grup-baslik', delta, function (t) {
+          return '.grup-baslik[data-kat="' + t.getAttribute('data-kat') + '"]';
+        });
+        return;
+      }
+      if (ae && ae.matches && ae.matches('.kalem-btn')) {
+        ev.preventDefault();
+        cycleBtns(ae.closest('.kalem-butonlari'), '.kalem-btn', delta, function (t) {
+          return '.kalem-btn[data-op="' + t.getAttribute('data-op') + '"]';
+        });
+        return;
+      }
+      if (ae && ae.matches && ae.matches('.kasa-btn')) {
+        ev.preventDefault();
+        cycleBtns(ae.closest('.kasa-butonlar-scroll'), '.kasa-btn', delta, function (t) {
+          return '.kasa-btn[data-kasa="' + t.getAttribute('data-kasa') + '"]';
+        });
+        return;
+      }
+      if (ae && ae.matches && ae.matches('.bilgi-btn')) {
+        ev.preventDefault();
+        cycleBtns(ae.closest('.bilgi-bar'), '.bilgi-btn', delta, function (t) {
+          var k = t.getAttribute('data-bilgi-kasa');
+          if (k) return '.bilgi-btn[data-bilgi-kasa="' + k + '"]';
+          var d = t.getAttribute('data-bilgi-donem');
+          return d ? '.bilgi-btn[data-bilgi-donem="' + d + '"]' : '';
+        });
+        return;
+      }
+      if (ae && ae.matches && ae.matches('.donem-btn')) {
+        ev.preventDefault();
+        cycleBtns(ae.closest('.donem-grup'), '.donem-btn', delta, function (t) {
+          return '.donem-btn[data-arama-donem="' + t.getAttribute('data-arama-donem') + '"]';
+        });
+        return;
+      }
+      ev.preventDefault();
+      cycleBtns(document.getElementById('sekmeCubugu'), '.sekme-btn', delta, function (t) {
+        return '#sekmeCubugu .sekme-btn[data-sekme="' + t.getAttribute('data-sekme') + '"]';
+      });
+      return;
+    }
+
+    if (ev.key === 'ArrowDown') {
+      if (ae && ae.matches && ae.matches('.sekme-btn')) {
+        var nextGrp = document.querySelector('.grup-baslik.acik, .grup-baslik, .bilgi-btn.aktif, .bilgi-btn');
+        if (nextGrp) { ev.preventDefault(); nextGrp.focus(); }
+      } else if (ae && ae.matches && ae.matches('.grup-baslik')) {
+        var nextOp = document.querySelector('.kalem-btn.aktif, .kalem-btn');
+        if (nextOp) { ev.preventDefault(); nextOp.focus(); }
+      } else if (ae && ae.matches && ae.matches('.kalem-btn')) {
+        var nextInp = document.querySelector('#fBanka:not([disabled]), #fKaynakKasa, #fAciklama, #fTarih');
+        if (nextInp) { ev.preventDefault(); nextInp.focus(); }
+      }
+    } else if (ev.key === 'ArrowUp') {
+      if (ae && ae.matches && ae.matches('.kalem-btn')) {
+        var prevGrp = document.querySelector('.grup-baslik.acik, .grup-baslik');
+        if (prevGrp) { ev.preventDefault(); prevGrp.focus(); }
+      } else if (ae && ae.matches && ae.matches('.grup-baslik')) {
+        var prevSekme = document.querySelector('#sekmeCubugu .sekme-btn.aktif, #sekmeCubugu .sekme-btn');
+        if (prevSekme) { ev.preventDefault(); prevSekme.focus(); }
+      }
+    }
   });
 
   document.addEventListener('mousedown', function (ev) {

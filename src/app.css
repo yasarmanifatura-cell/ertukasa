@@ -216,6 +216,15 @@
   .sekme-btn:hover { background: rgba(255,255,255,0.9); border-color: #4f86c6; color: #0e2239; }
   .sekme-btn.aktif { background: #1565c0; color: #ffffff; border-color: #0f4c92; font-weight: 700; box-shadow: 0 2px 6px rgba(21,101,192,0.22); }
   .sekme-btn.aktif:hover { background: #1258a8; color: #ffffff; border-color: #0f4c92; }
+  .sekme-btn:focus-visible,
+  .grup-baslik:focus-visible,
+  .kalem-btn:focus-visible,
+  .bilgi-btn:focus-visible,
+  .kasa-btn:focus-visible,
+  .donem-btn:focus-visible {
+    outline: 2px solid #0d47a1;
+    outline-offset: 2px;
+  }
 
   /* Kasa Çubuğu */
   .kasa-cubugu {
@@ -344,6 +353,7 @@
   .bilgi-kutu.tip-cek { border-left-color: #c26a0c; }
   .bilgi-kutu.tip-gider { border-left-color: #b42b27; }
   .bilgi-kutu.tip-transfer { border-left-color: #4f6a87; }
+  .bilgi-kutu.tip-kredi { border-left-color: #4f46a5; }
   .bilgi-kutu-sol { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .bilgi-kutu-ad { font-size: 14.5px; font-weight: 700; color: #0e2239; }
   .bilgi-kutu-adet { font-size: 12px; color: #54708f; font-weight: 600; }
@@ -352,10 +362,46 @@
   .bilgi-kutu.tip-gider .bilgi-kutu-deger { color: #b42b27; }
   .bilgi-kutu.tip-visa .bilgi-kutu-deger { color: #124d96; }
   .bilgi-kutu.tip-cek .bilgi-kutu-deger { color: #a15206; }
+  .bilgi-kutu.tip-kredi .bilgi-kutu-deger { color: #3c3489; }
+  .bilgi-kredi-bolum {
+    margin-bottom: 12px; border: 1px solid #cbc9ea; border-radius: 10px;
+    background: linear-gradient(180deg, #f6f5ff 0%, #ffffff 100%); padding: 12px 14px;
+  }
+  .bilgi-kredi-ust {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: transparent; border: none; padding: 0; cursor: pointer; text-align: left;
+  }
+  .bilgi-kredi-baslik { font-size: 14px; font-weight: 700; color: #2b246b; }
+  .bilgi-kredi-alt { font-size: 12px; color: #5b568f; margin-top: 2px; }
+  .bilgi-kredi-deger {
+    font-size: clamp(22px, 2.6vw, 28px); font-weight: 700; color: #3c3489;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .bilgi-kredi-deger.alacak { color: #0f6e42; }
+  .bilgi-kredi-bankalar {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;
+    margin-top: 10px; padding-top: 10px; border-top: 1px solid #dedcf4;
+  }
+  .bilgi-kredi-chip {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 12px; border-radius: 8px; border: 1px solid #d5d3ee; background: #fff;
+    cursor: pointer; text-align: left; transition: 0.12s;
+  }
+  .bilgi-kredi-chip:hover { background: #efeeff; border-color: #9e98dc; }
+  .bilgi-kredi-chip-ad { font-size: 13px; font-weight: 700; color: #252059; }
+  .bilgi-kredi-chip-say { font-size: 11px; color: #645f94; display: block; }
+  .bilgi-kredi-chip-tutar { font-size: 14.5px; font-weight: 700; color: #b42b27; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bilgi-kredi-chip-tutar.sifir { color: #47627e; }
+  .bilgi-kredi-chip-tutar.alacak { color: #0f6e42; }
+  .kredi-etki-uyari {
+    margin-bottom: 8px; padding: 6px 10px; background: #f3f2ff; border: 1px solid #cbc9ea;
+    border-radius: 6px; font-size: 12px; color: #2b246b; font-weight: 600;
+  }
   @media (max-width: 720px) {
     .bilgi-kalem-grid { grid-template-columns: 1fr; }
     .bilgi-hero-kart { padding: 15px 16px; }
     .bilgi-kutu { padding: 12px 14px; }
+    .bilgi-kredi-bankalar { grid-template-columns: 1fr; }
   }
   .ozet-chip-etiket { font-size: 11px; font-weight: 700; color: #47627e; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; gap: 6px; letter-spacing: 0.2px; }
   .ozet-chip-deger { font-size: 15.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #0e2239; }
@@ -528,12 +574,14 @@
   .etiket-gider { background: #fdf3f2; color: #b92b27; border: 1px solid #ecc6c5; }
   .etiket-transfer { background: #eef5fd; color: #1558a8; border: 1px solid #c0d9f2; }
   .etiket-bakiye { background: #f2f5fb; color: #244a75; border: 1px solid #c5d5eb; }
+  .etiket-kredi { background: #f1effd; color: #3c3489; border: 1px solid #cbc9ea; }
 
   .tutar-gelir { color: #0f7644; font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .tutar-odeme { color: #b92b27; font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .tutar-gider { color: #b92b27; font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .tutar-transfer { color: #1558a8; font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .tutar-bakiye { color: #244a75; font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tutar-kredi { color: #3c3489; font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
   .uc-kutu-grup { display: inline-flex; align-items: center; gap: 5px; }
   .renk-kutu { width: 22px; height: 22px; border-radius: 4px; font-size: 13px; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; background: #fff; padding: 0; }
@@ -599,6 +647,7 @@
   .kalem-grup-baslik.gider { background: #fceceb; color: #b92b27; border-color: #ecc6c5; }
   .kalem-grup-baslik.banka,
   .kalem-grup-baslik.kasa { background: #e7f1fc; color: #1558a8; border-color: #bed7f0; }
+  .kalem-grup-baslik.kredi { background: #f1effd; color: #3c3489; border-color: #cbc9ea; }
   .kalem-grup-baslik.bakiye { background: #eef2fa; color: #244a75; border-color: #c5d5eb; }
   .kalem-grup-rozetler { display: flex; flex-wrap: wrap; gap: 5px; flex: 1 1 auto; min-width: 0; align-items: center; }
   .arama-kalem-rozet { background: #fff; border: 1px solid #c5d9ec; border-radius: 5px; padding: 3px 8px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: #24405c; }
