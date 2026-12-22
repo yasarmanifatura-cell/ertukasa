@@ -357,18 +357,20 @@ import './client-bridge.ts';
   }
 
   function restoreUiViewState(cid) {
-    if (!cid) return;
+    if (!cid) return false;
     var raw = null;
     try { raw = sessionStorage.getItem(uiStateStorageKey(cid)); } catch (e) {}
-    if (!raw) return;
+    if (!raw) return false;
+    var kasaRestored = false;
     try {
       var st = JSON.parse(raw);
-      if (!st || typeof st !== 'object') return;
+      if (!st || typeof st !== 'object') return false;
       if (!companySession && st.aktifKulId && data.kullanicilar.some(function (u) { return u.id === st.aktifKulId; })) {
         data.aktifKulId = st.aktifKulId;
       }
       if (st.aktifKasaId && erisilebilirKasalar().some(function (r) { return r.id === st.aktifKasaId; })) {
         data.aktifKasaId = st.aktifKasaId;
+        kasaRestored = true;
       }
       if (['islem', 'arama', 'bakiye', 'cari', 'ayarlar'].indexOf(st.sekme) !== -1) {
         ui.sekme = st.sekme;
@@ -389,6 +391,7 @@ import './client-bridge.ts';
         ui.opId = st.opId;
       }
     } catch (e) {}
+    return kasaRestored;
   }
 
   function applyLoadedCompany(companyState) {
@@ -405,12 +408,16 @@ import './client-bridge.ts';
       if (yonKul) data.aktifKulId = yonKul.id;
     }
     resetUiForCompany();
-    restoreUiViewState(activeCompanyId);
-    if (kulIslemKasaId() !== '__aktif__') {
-      var hkInit = islemHedefKasa();
-      if (hkInit && hkInit.id && hkInit.id !== '__none__' && !erisilebilirKasalar().some(function (r) { return r.id === data.aktifKasaId; })) {
-        data.aktifKasaId = hkInit.id;
+    var kasaRestored = restoreUiViewState(activeCompanyId);
+    var oncelikId = kulIslemKasaId();
+    if (oncelikId !== '__aktif__' && (!kasaRestored || kulIslemKasaKilitli())) {
+      var oncelikKasa = erisilebilirKasalar().find(function (r) { return r.id === oncelikId; });
+      if (oncelikKasa) {
+        data.aktifKasaId = oncelikKasa.id;
       }
+    } else if (!erisilebilirKasalar().some(function (r) { return r.id === data.aktifKasaId; })) {
+      var ilkEr = erisilebilirKasalar()[0];
+      if (ilkEr) data.aktifKasaId = ilkEr.id;
     }
     captureSyncSnapshots();
   }
@@ -551,19 +558,57 @@ import './client-bridge.ts';
     if (sabit && sabit !== '__aktif__' && sabit === ana.id) return true;
     return Array.isArray(ana.yetkiliIds) && ana.yetkiliIds.indexOf(u.id) !== -1;
   }
+  function kulTransferGondermeYetkili(u) {
+    u = u || aktifKul();
+    if (!u) return false;
+    if (isAnaYonetici(u)) return true;
+    var ky = getKisiYetki(u);
+    if (typeof ky.transferGondermeYetki === 'boolean') return ky.transferGondermeYetki;
+    return false;
+  }
+  function transferCiftiGecerliMi(kaynakId, hedefId, u) {
+    u = u || aktifKul();
+    if (!u || !kaynakId || !hedefId || kaynakId === hedefId) return false;
+    var src = data.kasalar.find(function (x) { return x.aktif && x.id === kaynakId; });
+    var dst = data.kasalar.find(function (x) { return x.aktif && x.id === hedefId; });
+    if (!src || !dst) return false;
+    if (!anaKasaYetkili(u) && (anaKasaIdMi(kaynakId) || anaKasaIdMi(hedefId))) return false;
+    var erisIds = erisilebilirKasalarFor(u).map(function (x) { return x.id; });
+    if (erisIds.indexOf(hedefId) !== -1) return true;
+    if (kulTransferGondermeYetkili(u) && erisIds.indexOf(kaynakId) !== -1) return true;
+    return false;
+  }
   function transferAlabilirKasalar(u) {
     u = u || aktifKul();
     var eris = erisilebilirKasalarFor(u);
-    if (anaKasaYetkili(u)) return eris;
-    return eris.filter(function (x) { return x.tur !== 'ana' && x.id !== 'ana'; });
+    var anaOk = anaKasaYetkili(u);
+    if (!kulTransferGondermeYetkili(u)) {
+      return anaOk ? eris : eris.filter(function (x) { return x.tur !== 'ana' && x.id !== 'ana'; });
+    }
+    if (!eris.length) return [];
+    return data.kasalar.filter(function (x) {
+      if (!x.aktif) return false;
+      if (!anaOk && (x.tur === 'ana' || x.id === 'ana')) return false;
+      return eris.some(function (e) {
+        if (e.id === x.id) return true;
+        if (!anaOk && (e.tur === 'ana' || e.id === 'ana')) return false;
+        return true;
+      });
+    });
   }
   function transferGonderebilirKasalar(aliciId, u) {
     u = u || aktifKul();
-    var anaOk = anaKasaYetkili(u);
+    if (!aliciId) return [];
     return data.kasalar.filter(function (x) {
-      if (!x.aktif || x.id === aliciId) return false;
-      if (!anaOk && (x.tur === 'ana' || x.id === 'ana')) return false;
-      return true;
+      return transferCiftiGecerliMi(x.id, aliciId, u);
+    });
+  }
+  function transferTumGonderebilirKasalar(u) {
+    u = u || aktifKul();
+    if (!kulTransferGondermeYetkili(u)) return [];
+    var aktifler = data.kasalar.filter(function (x) { return x.aktif; });
+    return aktifler.filter(function (src) {
+      return aktifler.some(function (dst) { return transferCiftiGecerliMi(src.id, dst.id, u); });
     });
   }
   function transferMumkunMu(u) {
@@ -655,10 +700,16 @@ import './client-bridge.ts';
     if (!list.length) return { id: '__none__', ad: 'Yetkili Kasa Yok', tur: 'saha', aktif: false, yetkiliIds: [] };
     return list.find(function (x) { return x.id === data.aktifKasaId; }) || list[0];
   }
+  function kulIslemKasaKilitli(u) {
+    u = u || aktifKul();
+    if (!u || isAnaYonetici(u)) return false;
+    var ky = getKisiYetki(u);
+    return Boolean(ky.islemKasaKilit);
+  }
   function islemHedefKasa(u) {
     u = u || aktifKul();
     var kid = kulIslemKasaId(u);
-    if (kid && kid !== '__aktif__') {
+    if (kulIslemKasaKilitli(u) && kid && kid !== '__aktif__') {
       var sec = data.kasalar.find(function (x) { return x.aktif && x.id === kid; });
       if (sec) return sec;
     }
@@ -1129,18 +1180,37 @@ import './client-bridge.ts';
       }).join('');
       var hesapHtml = '';
       if (curOp.bank === 'kasa') {
+        var trfGonderOk = kulTransferGondermeYetkili();
+        var erisKasaIds = erisilebilirKasalar().map(function (r) { return r.id; });
         var aliciKasalar = transferAlabilirKasalar();
+        var gonderenSecenekKasalar = trfGonderOk
+          ? transferTumGonderebilirKasalar()
+          : (ui.hedefKasa ? transferGonderebilirKasalar(ui.hedefKasa) : []);
         if (!aliciKasalar.some(function (r) { return r.id === ui.hedefKasa; })) {
-          var pref = aliciKasalar.find(function (r) { return r.id === ks.id; }) || aliciKasalar[0];
+          var pref = trfGonderOk
+            ? (aliciKasalar.find(function (r) { return r.id !== ks.id; }) || aliciKasalar[0])
+            : (aliciKasalar.find(function (r) { return r.id === ks.id; }) || aliciKasalar[0]);
           ui.hedefKasa = pref ? pref.id : '';
         }
-        var gonderenKasalar = ui.hedefKasa ? transferGonderebilirKasalar(ui.hedefKasa) : [];
-        if (!gonderenKasalar.some(function (r) { return r.id === ui.kaynakKasa; })) {
-          ui.kaynakKasa = gonderenKasalar[0] ? gonderenKasalar[0].id : '';
+        if (!transferCiftiGecerliMi(ui.kaynakKasa, ui.hedefKasa)) {
+          var uyumluGonderenler = ui.hedefKasa ? transferGonderebilirKasalar(ui.hedefKasa) : [];
+          if (uyumluGonderenler.length) {
+            ui.kaynakKasa = (trfGonderOk && uyumluGonderenler.some(function (r) { return r.id === ks.id; }))
+              ? ks.id
+              : uyumluGonderenler[0].id;
+          } else {
+            ui.kaynakKasa = '';
+          }
+        }
+        if (!trfGonderOk) {
+          gonderenSecenekKasalar = ui.hedefKasa ? transferGonderebilirKasalar(ui.hedefKasa) : [];
         }
         hesapHtml =
           '<select id="fKaynakKasa" class="kaynak-kasa" title="Gönderen Kasa">' +
-            gonderenKasalar.map(function (r) { return '<option value="' + esc(r.id) + '"' + (ui.kaynakKasa === r.id ? ' selected' : '') + '>Gönderen: ' + esc(r.ad) + ' (' + paraFormat(kasaNakitBakiye(r)) + ')</option>'; }).join('') +
+            gonderenSecenekKasalar.map(function (r) {
+              var bakiyeGoster = kulTumKasalarYetkili() || erisKasaIds.indexOf(r.id) !== -1;
+              return '<option value="' + esc(r.id) + '"' + (ui.kaynakKasa === r.id ? ' selected' : '') + '>Gönderen: ' + esc(r.ad) + (bakiyeGoster ? ' (' + paraFormat(kasaNakitBakiye(r)) + ')' : '') + '</option>';
+            }).join('') +
           '</select>' +
           '<select id="fHedefKasa" class="hedef-banka" title="Alıcı Kasa">' +
             aliciKasalar.map(function (r) { return '<option value="' + esc(r.id) + '"' + (ui.hedefKasa === r.id ? ' selected' : '') + '>Alıcı: ' + esc(r.ad) + '</option>'; }).join('') +
@@ -1164,11 +1234,16 @@ import './client-bridge.ts';
         ? '<div class="duzenle-uyari" style="background:#fdf3f2; color:#b92b27; border-color:#ecc6c5;">Henüz size atanmış aktif bir kasa yok. Yöneticinizden Ayarlar &gt; Kasaları Yönet kısmından kasa yetkisi isteyin.</div>'
         : '';
       var hedefIslem = islemHedefKasa();
-      var kasaSabitUyari = (!ui.duzId && curOp.bank !== 'kasa' && hedefIslem && hedefIslem.id !== '__none__' && hedefIslem.id !== ks.id)
+      var kasaSabitUyari = (!ui.duzId && curOp.bank !== 'kasa' && kulIslemKasaKilitli() && hedefIslem && hedefIslem.id !== '__none__' && hedefIslem.id !== ks.id)
         ? '<div style="margin-bottom:8px; padding:6px 10px; background:#e8f2fd; border:1px solid #b7d4ef; border-radius:6px; font-size:12px; color:#1558a8; font-weight:600;">İşlem yetkiniz gereği bu kayıt <strong>' + esc(hedefIslem.ad) + '</strong> kasasına işlenecektir.</div>'
         : '';
       var transferKuralUyari = (curOp.bank === 'kasa')
-        ? '<div style="margin-bottom:8px; padding:6px 10px; background:#eef5fc; border:1px solid #bfd7ef; border-radius:6px; font-size:12px; color:#1558a8; font-weight:600;">Kasa transferini yalnızca <strong>Alıcı Kasa</strong> başlatabilir.' + (!anaKasaYetkili() ? ' (Ana Kasa yetkiniz olmadığı için Ana Kasa ile transfer yapılamaz.)' : '') + '</div>'
+        ? '<div style="margin-bottom:8px; padding:6px 10px; background:#eef5fc; border:1px solid #bfd7ef; border-radius:6px; font-size:12px; color:#1558a8; font-weight:600;">' +
+            (kulTransferGondermeYetkili()
+              ? 'Yetkili olduğunuz kasadan <strong>diğer kasalara transfer gönderebilir</strong> veya diğer kasalardan yetkili kasanıza transfer alabilirsiniz.'
+              : 'Kasa transferini yalnızca <strong>Alıcı Kasa</strong> başlatabilir.') +
+            (!anaKasaYetkili() ? ' (Ana Kasa yetkiniz olmadığı için Ana Kasa ile transfer yapılamaz.)' : '') +
+          '</div>'
         : '';
       var cariBilgiHtml = '<div id="fCariBakiyeBilgi">' + cariIpucuHtml(ui.aciklama) + '</div>';
 
@@ -2699,9 +2774,29 @@ import './client-bridge.ts';
         cb.onchange = function () {
           var p = cb.getAttribute('data-ka').split(':');
           var ks = data.kasalar.find(function (x) { return x.id === p[0]; });
+          var u = data.kullanicilar.find(function (x) { return x.id === p[1]; });
           if (!ks) return;
           if (cb.checked && ks.yetkiliIds.indexOf(p[1]) === -1) ks.yetkiliIds.push(p[1]);
-          if (!cb.checked) ks.yetkiliIds = ks.yetkiliIds.filter(function (id) { return id !== p[1]; });
+          if (!cb.checked) {
+            ks.yetkiliIds = ks.yetkiliIds.filter(function (id) { return id !== p[1]; });
+            if (u) {
+              var ky = getKisiYetki(u);
+              if (ky.islemKasaId === ks.id) {
+                var kalanlar = data.kasalar.filter(function (x) {
+                  return x.aktif && x.id !== ks.id && Array.isArray(x.yetkiliIds) && x.yetkiliIds.indexOf(u.id) !== -1;
+                });
+                var yeniOncelik = kalanlar.find(function (x) { return x.tur === 'ana'; }) || kalanlar[0] || (kulTumKasalarYetkili(u) ? anaKasa() : null);
+                setKisiYetki(u, {
+                  islemKasaId: yeniOncelik ? yeniOncelik.id : '__aktif__',
+                  islemKasaKilit: false
+                });
+                var ekUyari = kulTumKasalarYetkili(u) ? ' ("Tüm Kasaları Gör" açık olduğu için hâlâ görebilir.)' : '';
+                toast(u.ad + ' için "' + ks.ad + '" yetkisi kaldırıldı' + (yeniOncelik ? '; öncelikli kasa ' + yeniOncelik.ad + ' yapıldı.' : '.') + ekUyari);
+              } else if (kulTumKasalarYetkili(u)) {
+                toast(u.ad + ' için "Tüm Kasaları Gör" açık olduğundan bu kasayı hâlâ görebilir. Tamamen kapatmak için Kullanıcı Yönetimi ekranından "Tüm Kasaları Gör" işaretini kaldırın.');
+              }
+            }
+          }
           save(); render();
         };
       });
@@ -2762,16 +2857,18 @@ import './client-bridge.ts';
         var anaAdmin = isAnaYonetici(u);
         var odemeAcik = isKulOpEnabled(u, 'nakit-odeme');
         var transferAcik = isKulOpEnabled(u, 'kasa-transferi');
+        var trfGonderAcik = kulTransferGondermeYetkili(u);
         var tumKasalarAcik = kulTumKasalarYetkili(u);
         var ayarlarAcik = kulAyarlarYetkili(u);
         var aramaAcik = kulAramaYetkili(u);
         var bakiyeAcik = kulBakiyeYetkili(u);
         var cariAcik = kulCariYetkili(u);
         var islemKasaVal = kulIslemKasaId(u);
+        var islemKilitAcik = kulIslemKasaKilitli(u);
         var ozelSay = u.ozelOps ? Object.keys(u.ozelOps).length : 0;
         var kasaSelectOpts = aktifKasalar.map(function (r) {
-          return '<option value="' + esc(r.id) + '"' + (islemKasaVal === r.id ? ' selected' : '') + '>' + (r.tur === 'ana' ? '' : '') + esc(r.ad) + '</option>';
-        }).join('') + '<option value="__aktif__"' + (islemKasaVal === '__aktif__' ? ' selected' : '') + '>Seçili Kasa (Serbest)</option>';
+          return '<option value="' + esc(r.id) + '"' + (islemKasaVal === r.id ? ' selected' : '') + '>' + esc(r.ad) + '</option>';
+        }).join('') + '<option value="__aktif__"' + (islemKasaVal === '__aktif__' ? ' selected' : '') + '>Son Seçili Kasa (Serbest)</option>';
 
         var yetkiHtml = anaAdmin
           ? '<span style="font-size:12px; color:#1558a8; font-weight:600;">Ana Yönetici (Tüm Sekmeler, Kasalar ve Ayarlar)</span>'
@@ -2783,11 +2880,15 @@ import './client-bridge.ts';
                 '<label style="font-size:12px; cursor:pointer; white-space:nowrap;"><input type="checkbox" data-kayar="' + esc(u.id) + '"' + (ayarlarAcik ? ' checked' : '') + '> Ayarlar</label>' +
                 '<label style="font-size:12px; cursor:pointer; white-space:nowrap;" title="İşaretliyse tüm aktif kasaları görebilir; kapalıysa yalnızca atandığı kasaları görür"><input type="checkbox" data-ktumkasa="' + esc(u.id) + '"' + (tumKasalarAcik ? ' checked' : '') + '> Tüm Kasaları Gör</label>' +
                 '<label style="font-size:12px; cursor:pointer; white-space:nowrap;" title="Kasalar arası transfer yetkisi ver/al"><input type="checkbox" data-ktransfer="' + esc(u.id) + '"' + (transferAcik ? ' checked' : '') + '> Kasa Transferi</label>' +
+                '<label style="font-size:12px; cursor:pointer; white-space:nowrap;" title="İşaretliyse yetkili olduğu kasadan (ör. Ana Kasa) diğer aktif kasalara transfer gönderebilir"><input type="checkbox" data-ktrfgonder="' + esc(u.id) + '"' + (trfGonderAcik ? ' checked' : '') + '> Diğer Kasalara Transfer</label>' +
                 '<label style="font-size:12px; cursor:pointer; white-space:nowrap;" title="Nakit Ödeme yetkisi ver/al"><input type="checkbox" data-kodeme="' + esc(u.id) + '"' + (odemeAcik ? ' checked' : '') + '> Nakit Ödeme</label>' +
               '</div>' +
               '<div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">' +
-                '<span style="font-size:11.5px; color:#3e5975; font-weight:600;">İşlem Kasası:</span>' +
+                '<span style="font-size:11.5px; color:#3e5975; font-weight:600;" title="Giriş yaptığında varsayılan açılacak kasa">Öncelikli Kasa:</span>' +
                 '<select data-kislemkasa="' + esc(u.id) + '" style="padding:3px 7px; font-size:12px; border:1px solid #bfd3e7; border-radius:5px; background:#fff; color:#0e2239; font-weight:600;">' + kasaSelectOpts + '</select>' +
+                (islemKasaVal !== '__aktif__'
+                  ? '<label style="font-size:11.5px; color:#3e5975; cursor:pointer; white-space:nowrap;" title="Kapalıysa girişte öncelikli kasa açılır ama diğer yetkili kasayı seçerse oraya işlem yapabilir. Açıkken tüm işlemler sadece öncelikli kasaya işlenir."><input type="checkbox" data-kislemkilit="' + esc(u.id) + '"' + (islemKilitAcik ? ' checked' : '') + '> Sabit kilitle</label>'
+                  : '') +
                 '<button type="button" class="aksiyon-btn" style="padding:3px 8px; font-size:11.5px;" data-kmodul="' + esc(u.id) + '">İşlemler' + (ozelSay ? ' (' + ozelSay + ')' : '') + '</button>' +
               '</div>' +
             '</div>';
@@ -2843,7 +2944,8 @@ import './client-bridge.ts';
             ayarlarYetki: false,
             tumKasalarYetki: false,
             cariYetki: rol === 'yonetici',
-            islemKasaId: rol === 'yonetici' ? anaKasa().id : '__aktif__'
+            islemKasaId: rol === 'yonetici' ? anaKasa().id : '__aktif__',
+            islemKasaKilit: false
           });
           toast(ad + ' eklendi.');
         }
@@ -2894,6 +2996,19 @@ import './client-bridge.ts';
           toast(u.ad + ' için Kasa Transferi ' + (cb.checked ? 'açıldı.' : 'kapatıldı.'));
         };
       });
+      document.querySelectorAll('[data-ktrfgonder]').forEach(function (cb) {
+        cb.onchange = function () {
+          var u = data.kullanicilar.find(function (x) { return x.id === cb.getAttribute('data-ktrfgonder'); });
+          if (!u) return;
+          setKisiYetki(u, { transferGondermeYetki: cb.checked });
+          if (cb.checked) {
+            u.ozelOps = u.ozelOps || {};
+            u.ozelOps['kasa-transferi'] = true;
+          }
+          save(); cizKulModal(true); render();
+          toast(u.ad + (cb.checked ? ' artık yetkili kasasından diğer kasalara transfer gönderebilir.' : ' için diğer kasalara transfer gönderme kapatıldı.'));
+        };
+      });
       document.querySelectorAll('[data-kodeme]').forEach(function (cb) {
         cb.onchange = function () {
           var u = data.kullanicilar.find(function (x) { return x.id === cb.getAttribute('data-kodeme'); });
@@ -2908,9 +3023,26 @@ import './client-bridge.ts';
         sel.onchange = function () {
           var u = data.kullanicilar.find(function (x) { return x.id === sel.getAttribute('data-kislemkasa'); });
           if (!u) return;
-          setKisiYetki(u, { islemKasaId: sel.value });
-          save(); render();
-          toast(u.ad + ' için işlem kasası güncellendi.');
+          var patch = { islemKasaId: sel.value };
+          if (sel.value === '__aktif__') patch.islemKasaKilit = false;
+          setKisiYetki(u, patch);
+          if (sel.value !== '__aktif__') {
+            var hedefKs = data.kasalar.find(function (x) { return x.aktif && x.id === sel.value; });
+            if (hedefKs && Array.isArray(hedefKs.yetkiliIds) && hedefKs.yetkiliIds.indexOf(u.id) === -1) {
+              hedefKs.yetkiliIds.push(u.id);
+            }
+          }
+          save(); cizKulModal(true); render();
+          toast(u.ad + (sel.value === '__aktif__' ? ' için öncelikli kasa serbest bırakıldı.' : ' için öncelikli kasa ' + kasaAd(sel.value) + ' olarak ayarlandı.'));
+        };
+      });
+      document.querySelectorAll('[data-kislemkilit]').forEach(function (cb) {
+        cb.onchange = function () {
+          var u = data.kullanicilar.find(function (x) { return x.id === cb.getAttribute('data-kislemkilit'); });
+          if (!u) return;
+          setKisiYetki(u, { islemKasaKilit: cb.checked });
+          save(); cizKulModal(true); render();
+          toast(u.ad + (cb.checked ? ' artık yalnızca öncelikli kasasına işlem yapabilir.' : ' artık seçtiği diğer yetkili kasalara da işlem yapabilir.'));
         };
       });
       document.querySelectorAll('[data-kmodul]').forEach(function (btn) {
@@ -3597,6 +3729,13 @@ import './client-bridge.ts';
       var fkk = document.getElementById('fKaynakKasa');
       if (fkk) fkk.onchange = function () {
         ui.kaynakKasa = fkk.value;
+        if (!transferCiftiGecerliMi(ui.kaynakKasa, ui.hedefKasa)) {
+          var uyumluAlicilar = transferAlabilirKasalar().filter(function (r) {
+            return transferCiftiGecerliMi(ui.kaynakKasa, r.id);
+          });
+          ui.hedefKasa = uyumluAlicilar[0] ? uyumluAlicilar[0].id : '';
+          render();
+        }
       };
       var fhk = document.getElementById('fHedefKasa');
       if (fhk) fhk.onchange = function () {
@@ -3688,11 +3827,14 @@ import './client-bridge.ts';
         if (op.bank === 'cift' && (!hBanka || banka === hBanka)) { ui.hata = 'Farklı bir hedef banka seçin.'; render(); return; }
         if (op.bank === 'kasa') {
           if (!ui.kaynakKasa || !ui.hedefKasa || ui.kaynakKasa === ui.hedefKasa) { ui.hata = 'Farklı gönderen ve alıcı kasa seçin.'; render(); return; }
-          if (!transferAlabilirKasalar().some(function (r) { return r.id === ui.hedefKasa; })) {
-            ui.hata = 'Kasa transferini yalnızca Alıcı Kasa başlatabilir.'; render(); return;
-          }
           if (!anaKasaYetkili() && (anaKasaIdMi(ui.kaynakKasa) || anaKasaIdMi(ui.hedefKasa))) {
             ui.hata = 'Ana Kasa yetkiniz olmadığı için Ana Kasa ile transfer yapamazsınız.'; render(); return;
+          }
+          if (!transferCiftiGecerliMi(ui.kaynakKasa, ui.hedefKasa)) {
+            ui.hata = kulTransferGondermeYetkili()
+              ? 'Kasa transferini yalnızca yetkili olduğunuz kasadan veya kasaya yapabilirsiniz.'
+              : 'Kasa transferini yalnızca Alıcı Kasa başlatabilir.';
+            render(); return;
           }
         }
         if (op.id === 'banka-bakiye-duzelt') {
@@ -4350,9 +4492,11 @@ import './client-bridge.ts';
     ui.kasalarAcik = false;
     ui.seciliKayitId = null;
     if (ui.sekme === 'islem') {
-      var hkSekme = islemHedefKasa();
-      if (hkSekme && hkSekme.id && hkSekme.id !== '__none__' && kulIslemKasaId() !== '__aktif__') {
-        data.aktifKasaId = hkSekme.id;
+      if (kulIslemKasaKilitli()) {
+        var hkSekme = islemHedefKasa();
+        if (hkSekme && hkSekme.id && hkSekme.id !== '__none__') {
+          data.aktifKasaId = hkSekme.id;
+        }
       }
       ui.duzId = null;
       save();

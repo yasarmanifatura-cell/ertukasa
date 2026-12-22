@@ -15,7 +15,9 @@ export interface KisiYetki {
   ayarlarYetki?: boolean;
   tumKasalarYetki?: boolean;
   islemKasaId?: string;
+  islemKasaKilit?: boolean;
   cariYetki?: boolean;
+  transferGondermeYetki?: boolean;
 }
 
 export interface CariListItem {

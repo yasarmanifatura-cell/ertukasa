@@ -213,6 +213,8 @@ function sanitizeYetki(raw?: Partial<YetkiAyar> | null): YetkiAyar {
       if (typeof cfg.ayarlarYetki === 'boolean') entry.ayarlarYetki = cfg.ayarlarYetki;
       if (typeof cfg.tumKasalarYetki === 'boolean') entry.tumKasalarYetki = cfg.tumKasalarYetki;
       if (typeof cfg.cariYetki === 'boolean') entry.cariYetki = cfg.cariYetki;
+      if (typeof cfg.transferGondermeYetki === 'boolean') entry.transferGondermeYetki = cfg.transferGondermeYetki;
+      if (typeof cfg.islemKasaKilit === 'boolean') entry.islemKasaKilit = cfg.islemKasaKilit;
       if (typeof cfg.islemKasaId === 'string' && cfg.islemKasaId.trim()) {
         entry.islemKasaId = cfg.islemKasaId.trim().slice(0, 80);
       }
@@ -1018,6 +1020,7 @@ export async function syncCompanyState(
         const kisiCfg = cleanYetki.kisiYetki?.[authCtx.staffKey];
         const tumKasalar = Boolean(kisiCfg?.tumKasalarYetki);
         const canTransfer = Boolean(staffRow?.customOps?.['kasa-transferi']);
+        const canTransferSend = Boolean(kisiCfg?.transferGondermeYetki);
 
         const regRows = await tx
           .select()
@@ -1053,22 +1056,6 @@ export async function syncCompanyState(
           const existingById = new Map(existingTx.map((t) => [Number(t.clientId), t]));
 
           const incomingIds = new Set(payload.kayitlar.map((k) => Number(k.id)));
-          const preservedRows = existingTx.filter((t) => {
-            if (t.handedOver || t.createdByKey !== authCtx.staffKey) return true;
-            if (!assignedRegKeys.has(t.registerKey)) {
-              if (
-                canTransfer &&
-                isTransferTx(t.operationName) &&
-                t.pairClientId &&
-                !incomingIds.has(Number(t.pairClientId))
-              ) {
-                return false;
-              }
-              return true;
-            }
-            return false;
-          });
-
           const allowedIncoming = payload.kayitlar.filter((k) => {
             if (k.teslimEdildi || String(k.olusturanId || '') !== authCtx.staffKey) return false;
             const regKey = String(k.kasaId || '');
@@ -1091,38 +1078,99 @@ export async function syncCompanyState(
               }
               const srcKey = k.ad === 'Kasa Transferi (Giden)' ? regKey : String(k.kaynakKasa || '');
               const dstKey = k.ad === 'Kasa Transferi (Gelen)' ? regKey : String(k.hedefKasa || '');
+              if (!srcKey || !dstKey || srcKey === dstKey || !activeRegKeys.has(srcKey) || !activeRegKeys.has(dstKey)) {
+                return false;
+              }
               if (!hasAnaAuth && (mainRegKeys.has(regKey) || mainRegKeys.has(srcKey) || mainRegKeys.has(dstKey))) {
                 return false;
               }
-              return assignedRegKeys.has(dstKey);
+              return assignedRegKeys.has(dstKey) || (canTransferSend && assignedRegKeys.has(srcKey));
             }
             return assignedRegKeys.has(regKey);
+          });
+
+          const allowedIncomingById = new Map(
+            allowedIncoming.map((k) => [Number(k.id), k]),
+          );
+          const allowedPairUpdates = new Map<number, typeof allowedIncoming[number]>();
+          for (const k of allowedIncoming) {
+            if (canTransfer && isTransferTx(k.ad) && k.esId) {
+              const pairId = Number(k.esId);
+              if (pairId && !allowedIncomingById.has(pairId)) {
+                allowedPairUpdates.set(pairId, k);
+              }
+            }
+          }
+
+          const preservedRows = existingTx.filter((t) => {
+            if (t.handedOver || t.createdByKey !== authCtx.staffKey) return true;
+            if (!assignedRegKeys.has(t.registerKey)) {
+              if (canTransfer && isTransferTx(t.operationName)) {
+                if (allowedIncomingById.has(Number(t.clientId))) {
+                  return false;
+                }
+                if (t.pairClientId && !incomingIds.has(Number(t.pairClientId))) {
+                  return false;
+                }
+              }
+              return true;
+            }
+            return false;
           });
 
           await tx.delete(transactions).where(eq(transactions.companyId, companyId));
 
           const mergedRows = [
-            ...preservedRows.map((p) => ({
-              companyId,
-              clientId: Number(p.clientId),
-              registerKey: p.registerKey,
-              txDate: p.txDate,
-              category: p.category,
-              operationName: p.operationName,
-              bank: p.bank,
-              targetBank: p.targetBank,
-              sourceRegisterKey: p.sourceRegisterKey,
-              targetRegisterKey: p.targetRegisterKey,
-              pairClientId: p.pairClientId,
-              handoverId: p.handoverId,
-              handedOver: p.handedOver,
-              description: p.description,
-              amount: p.amount,
-              photos: p.photos,
-              boxes: p.boxes,
-              createdByKey: p.createdByKey,
-              createdByName: p.createdByName,
-            })),
+            ...preservedRows.map((p) => {
+              const pairSrc = allowedPairUpdates.get(Number(p.clientId));
+              if (pairSrc && !p.handedOver && p.createdByKey === authCtx.staffKey && isTransferTx(p.operationName)) {
+                const pairOut = p.operationName === 'Kasa Transferi (Giden)';
+                const srcReg = pairSrc.ad === 'Kasa Transferi (Giden)' ? String(pairSrc.kasaId) : String(pairSrc.kaynakKasa || '');
+                const dstReg = pairSrc.ad === 'Kasa Transferi (Gelen)' ? String(pairSrc.kasaId) : String(pairSrc.hedefKasa || '');
+                return {
+                  companyId,
+                  clientId: Number(p.clientId),
+                  registerKey: pairOut ? srcReg : dstReg,
+                  txDate: String(pairSrc.tarih || p.txDate),
+                  category: p.category,
+                  operationName: p.operationName,
+                  bank: p.bank,
+                  targetBank: p.targetBank,
+                  sourceRegisterKey: pairOut ? null : srcReg,
+                  targetRegisterKey: pairOut ? dstReg : null,
+                  pairClientId: p.pairClientId,
+                  handoverId: p.handoverId,
+                  handedOver: p.handedOver,
+                  description: String(pairSrc.aciklama || p.description),
+                  amount: Number(pairSrc.tutar) || 0,
+                  photos: sanitizePhotoList(pairSrc.fotolar),
+                  boxes: p.boxes,
+                  createdByKey: p.createdByKey,
+                  createdByName: p.createdByName,
+                };
+              }
+              return {
+                companyId,
+                clientId: Number(p.clientId),
+                registerKey: p.registerKey,
+                txDate: p.txDate,
+                category: p.category,
+                operationName: p.operationName,
+                bank: p.bank,
+                targetBank: p.targetBank,
+                sourceRegisterKey: p.sourceRegisterKey,
+                targetRegisterKey: p.targetRegisterKey,
+                pairClientId: p.pairClientId,
+                handoverId: p.handoverId,
+                handedOver: p.handedOver,
+                description: p.description,
+                amount: p.amount,
+                photos: p.photos,
+                boxes: p.boxes,
+                createdByKey: p.createdByKey,
+                createdByName: p.createdByName,
+              };
+            }),
             ...allowedIncoming.map((k, idx) => {
               const transfer = canTransfer && isTransferTx(k.ad);
               return {
@@ -1292,6 +1340,7 @@ export async function syncCompanyState(
             tx.select().from(transactions).where(eq(transactions.companyId, companyId)),
           ]);
           const kisiCfg = existingYetki.kisiYetki?.[authCtx.staffKey];
+          const canTransferSend = Boolean(kisiCfg?.transferGondermeYetki);
           const tumKasalar =
             kisiCfg && typeof kisiCfg.tumKasalarYetki === 'boolean'
               ? kisiCfg.tumKasalarYetki
@@ -1340,9 +1389,13 @@ export async function syncCompanyState(
                 'Ana Kasa yetkiniz olmadığı için Ana Kasa ile transfer işlemi yapamazsınız.',
               );
             }
-            if (!assignedRegKeys.has(dstKey)) {
+            const canDoThisTransfer =
+              assignedRegKeys.has(dstKey) || (canTransferSend && assignedRegKeys.has(srcKey));
+            if (!canDoThisTransfer) {
               throw new ForbiddenAccessError(
-                'Kasa transferini yalnızca alıcı kasanın yetkili kullanıcısı yapabilir.',
+                canTransferSend
+                  ? 'Kasa transferini yalnızca yetkili olduğunuz kasadan veya kasaya yapabilirsiniz.'
+                  : 'Kasa transferini yalnızca alıcı kasanın yetkili kullanıcısı yapabilir.',
               );
             }
           }
