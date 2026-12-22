@@ -21,11 +21,12 @@
   "@context": "https://schema.org",
   "@type": "WebApplication",
   "name": "ErtuKasa",
+  "alternateName": ["Ertu Kasa", "ertukasa.com.tr"],
   "url": "https://ertukasa.com.tr/",
   "applicationCategory": "BusinessApplication",
   "operatingSystem": "All",
   "inLanguage": "tr",
-  "description": "ErtuKasa ile günlük kasa, saha tahsilat, banka hareketleri ve cari bakiyelerinizi tek ekrandan hızlı ve güvenli şekilde takip edin."
+  "description": "ErtuKasa (Ertu Kasa) ile günlük kasa, saha tahsilat, banka hareketleri ve cari bakiyelerinizi tek ekrandan hızlı ve güvenli şekilde takip edin."
 }
 </script>
 <link rel="stylesheet" href="/src/app.css">
@@ -44,7 +45,7 @@
   <div class="giris-bg-scrim"></div>
   <div class="giris-kart">
     <h1>ErtuKasa</h1>
-    <p id="authSubtitle">Firmalar kendi şifreleriyle veya Google hesabıyla güvenle giriş yapabilir.</p>
+    <p id="authSubtitle">Ertu Kasa ile günlük kasa, saha tahsilat, banka ve cari bakiye takibi. Firmalar kendi şifreleriyle veya Google hesabıyla güvenle giriş yapabilir.</p>
     <div id="authErr" class="giris-hata" style="margin-bottom:8px;"></div>
 
     <div id="authFormsWrap" style="display:block;">
@@ -137,6 +138,15 @@
 
 <div id="modalContainer"></div>
 <div id="toastBox" class="toast-mesaj no-print" style="display:none;"></div>
+
+<noscript>
+  <main style="max-width:640px; margin:40px auto; padding:24px; font-family:system-ui,-apple-system,sans-serif; color:#0e2239; line-height:1.6;">
+    <h1>ErtuKasa (Ertu Kasa) — Kasa, Tahsilat ve Cari Takip Programı</h1>
+    <p>ErtuKasa, işletmelerin günlük kasa, saha tahsilat, ödeme, gider, banka hareketleri ve cari bakiyelerini tek ekrandan hızlı ve güvenli şekilde yönetmesi için geliştirilmiş çevrim içi kasa defteri uygulamasıdır.</p>
+    <p>Özellikler: çoklu kasa ve kasa transferi, saha personeli yetkilendirmesi, cari bakiye listesi, makbuz/dekont fotoğrafı ekleme, yazdırma ve Excel/JSON yedekleme. Giriş yapmak için lütfen tarayıcınızda JavaScript'i etkinleştirin.</p>
+    <p>Resmi adres: <a href="https://ertukasa.com.tr/">https://ertukasa.com.tr/</a></p>
+  </main>
+</noscript>
 
 <script type="module" src="/src/app.js"></script>
 </body>
