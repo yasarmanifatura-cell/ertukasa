@@ -345,8 +345,10 @@
   @media (max-width: 720px) {
     .bilgi-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .bilgi-bar:not(.donem-bar-oz) > .bilgi-btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
-    .bilgi-bar.donem-bar-oz { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .bilgi-btn { padding: 8px 4px; font-size: 12px; }
+    .bilgi-bar.donem-bar-oz { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+    .bilgi-bar.donem-bar-oz > .bilgi-btn[data-bilgi-donem="aktif"] { display: none; }
+    .bilgi-bar.donem-bar-oz > .bilgi-btn { padding: 8px 2px; font-size: 12px; }
+    .bilgi-btn { padding: 8px 6px; font-size: 12.5px; }
   }
   .bilgi-hero-kart {
     width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
@@ -466,7 +468,7 @@
   .bilgi-akordeon-satir-tutar.kredi { color: #3c3489; }
   .bilgi-akordeon-bos { font-size: 12.5px; color: #6c8197; padding: 6px 8px; }
   .gun-sonu-not-bar {
-    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    display: flex; flex-direction: column; align-items: stretch; gap: 6px;
     padding: 8px 12px; border-radius: 7px; background: #e8f2fd; border: 1px solid #b8d4f0;
     color: #103b6b; font-size: 13px; font-weight: 600;
   }
@@ -477,9 +479,17 @@
     padding: 7px 12px; font-size: 12.5px; color: #164473; font-weight: 600;
   }
   .gun-sonu-satir-ic { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .gun-sonu-kasalar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .gun-sonu-kasa-chip {
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 5px;
+    background: #ffffff; border: 1px solid #c3d8ee; color: #1b436e; font-size: 11.5px; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .gun-sonu-kasa-chip strong { color: #0b4a2f; font-weight: 700; }
+  .gun-sonu-kasa-chip.negatif strong { color: #b42b27; }
   .gun-sonu-kart {
     background: #eef5fc; border: 1px solid #bfd7ef; border-radius: 7px; padding: 8px 12px;
-    margin: 4px 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 4px 0 10px; display: flex; flex-direction: column; align-items: stretch; gap: 4px;
     font-size: 12.5px; font-weight: 600; color: #164473;
   }
   .kredi-etki-uyari {
