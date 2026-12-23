@@ -5822,6 +5822,27 @@ import './client-bridge.ts';
     window.ErtuCloud.onAuthChange(bootstrapSession);
   }
 
+  function fitFooterText() {
+    var footer = document.getElementById('footerText');
+    var inner = document.getElementById('footerInner');
+    if (!footer || !inner) return;
+    var avail = footer.clientWidth - 20;
+    if (avail <= 0) return;
+    var testSize = 12;
+    inner.style.fontSize = testSize + 'px';
+    var w = inner.getBoundingClientRect().width;
+    if (!w) return;
+    var target = (avail / w) * testSize * 0.96;
+    target = Math.max(9.5, Math.min(12.5, target));
+    inner.style.fontSize = target.toFixed(2) + 'px';
+  }
+  fitFooterText();
+  window.addEventListener('resize', fitFooterText);
+  window.addEventListener('orientationchange', function () { setTimeout(fitFooterText, 80); });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(fitFooterText).catch(function () {});
+  }
+
   if (window.ErtuCloud) {
     startCloudBridge();
   } else {
