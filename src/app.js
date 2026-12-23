@@ -269,6 +269,7 @@ import './client-bridge.ts';
     tutar: '',
     bakiyeDuzeltKesinti: '',
     fotolar: [],
+    fotoYukleniyor: 0,
     hata: '',
     duzId: null,
     seciliKayitId: null,
@@ -330,6 +331,7 @@ import './client-bridge.ts';
     ui.banka = '';
     ui.hedefBanka = '';
     ui.fotolar = [];
+    ui.fotoYukleniyor = 0;
     ui.hata = '';
     ui.hedefKasa = hedefDef ? hedefDef.id : '';
     ui.kaynakKasa = kaynakDef ? kaynakDef.id : '';
@@ -1044,7 +1046,7 @@ import './client-bridge.ts';
       var islendi = kutuAcik && k.kutular && k.kutular.s;
       var yetkili = kayitYetkili(k);
       var secili = ui.seciliKayitId === k.id;
-      var fotoBtn = (k.fotolar && k.fotolar.length) ? '<button type="button" class="foto-rozet-btn" data-makbuz="' + k.id + '">' + k.fotolar.length + ' Makbuz</button>' : '';
+      var fotoBtn = (k.fotolar && k.fotolar.length) ? '<button type="button" class="foto-rozet-btn" data-makbuz="' + k.id + '">' + k.fotolar.length + ' Fotoğraf</button>' : '';
       var devirRoz = (kasaRozet && k.teslimEdildi && !transferMi(k)) ? '<span class="kasa-rozet" style="background:#e8f2fd; color:#1558a8; border-color:#b7d4ef;">Devredildi</span>' : '';
       var saat = kayitSaat(k);
       var saatHtml = saat ? '<div style="font-size:11px; color:#5a7593; font-weight:600; margin-top:2px;" title="Kayıt saati: ' + saat + '">' + saat + '</div>' : '';
@@ -1098,12 +1100,13 @@ import './client-bridge.ts';
           gsKasalarMHtml +
         '</div>';
       }
+      var fotoBtnM = (k.fotolar && k.fotolar.length) ? '<button type="button" class="foto-rozet-btn" data-makbuz="' + k.id + '">' + k.fotolar.length + ' Fotoğraf</button>' : '';
       var cardHtml = gunSonuUstM + '<div class="mobil-kart' + (seciliM ? ' secili-kart' : '') + '" data-satir-id="' + k.id + '">' +
         '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;">' +
           '<div><span style="font-size:11.5px; color:#4f6a87; font-weight:bold;">' + tarihTr(k.tarih) + (saatM ? ' ' + saatM : '') + '</span> <span class="etiket ' + m.et + '">' + esc(k.ad) + '</span>' + (kasaRozet ? '<span class="kasa-rozet">' + esc(kasaAd(k.kasaId)) + '</span>' : '') + devirRozM + '</div>' +
           '<div class="' + m.tu + '" style="font-size:15px;">' + m.s + ' ' + paraFormat(k.tutar) + '</div>' +
         '</div>' +
-        '<div style="font-size:13.5px;"><span class="acan-rozet">' + esc(k.olusturanAd) + '</span>' + m.bankaHtml + '<span class="aciklama-metin">' + esc(k.aciklama || '-') + '</span></div>' +
+        '<div style="font-size:13.5px;"><span class="acan-rozet">' + esc(k.olusturanAd) + '</span>' + m.bankaHtml + '<span class="aciklama-metin">' + esc(k.aciklama || '-') + '</span>' + fotoBtnM + '</div>' +
         '<div class="mobil-kart-aksiyon">' +
           '<div><button type="button" class="islem-btn dekont-btn" data-makbuz="' + k.id + '">Makbuz</button>' +
             (yetkili ? '<button type="button" class="islem-btn duzenle-btn" data-duz="' + k.id + '">Düzenle</button><button type="button" class="islem-btn sil-btn" data-sil="' + k.id + '">Sil</button>' : '') +
@@ -1283,8 +1286,16 @@ import './client-bridge.ts';
       var fotoThumbs = ui.fotolar.map(function (src, i) {
         var guvSrc = safeImgSrc(src);
         if (!guvSrc) return '';
-        return '<span class="foto-thumb-wrap"><img src="' + esc(guvSrc) + '" class="foto-thumb" data-zoom="' + esc(guvSrc) + '"><button type="button" class="foto-sil-x" data-rmf="' + i + '">×</button></span>';
+        return '<span class="foto-thumb-wrap"><img src="' + esc(guvSrc) + '" alt="Eklenen fotoğraf ' + (i + 1) + '" class="foto-thumb" data-zoom="' + esc(guvSrc) + '"><button type="button" class="foto-sil-x" data-rmf="' + i + '" aria-label="Fotoğrafı kaldır">×</button></span>';
       }).join('');
+      var fotoOnizlemeHtml = (fotoThumbs || ui.fotoYukleniyor > 0) ? (
+        '<div class="foto-onizleme-satir">' +
+          '<span class="foto-onizleme-baslik">' +
+            (ui.fotoYukleniyor > 0 ? 'Fotoğraf hazırlanıyor...' : ('Eklenen Fotoğraflar (' + ui.fotolar.length + '/4) · Büyütmek için dokunun')) +
+          '</span>' +
+          '<div class="foto-onizleme-liste">' + fotoThumbs + '</div>' +
+        '</div>'
+      ) : '';
 
       var duzBanner = ui.duzId ? '<div class="duzenle-uyari"><span>DÜZENLEME MODU: #' + ui.duzId + ' kaydını güncelliyorsunuz.</span><button type="button" id="duzIptalBtn" style="background:#fff; border:1px solid #93b8df; border-radius:5px; padding:4px 10px; cursor:pointer; font-weight:600; color:#1558a8;">İptal Et</button></div>' : '';
       var yetkiYokUyari = (ks.id === '__none__')
@@ -1336,15 +1347,15 @@ import './client-bridge.ts';
               '<input type="text" id="fAciklamaNot" class="aciklama-not-inp" value="' + esc(ui.aciklamaNot || '') + '" autocomplete="off" placeholder="' + (duzeltMod ? 'Ek açıklama (opsiyonel)...' : 'Açıklama / Not (opsiyonel)...') + '">' +
               '<input type="text" id="fTutar" style="width:' + (duzeltMod ? '175px' : '135px') + '; font-weight:bold; text-align:right;" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="' + esc(ui.tutar) + '" placeholder="' + (duzeltMod ? 'Güncel Bakiye' : 'Tutar') + '">' +
               '<div class="satir-ici-makbuz">' +
-                '<label class="foto-sec-btn" title="Kamera">Kamera<input type="file" id="fCamInp" accept="image/*" capture="environment" multiple style="display:none;"></label>' +
+                '<label class="foto-sec-btn" title="Kamera">' + (ui.fotolar.length ? ('Kamera (' + ui.fotolar.length + ')') : 'Kamera') + '<input type="file" id="fCamInp" accept="image/*" capture="environment" style="display:none;"></label>' +
                 '<label class="foto-sec-btn yesil" title="Dekont Seç">Dekont<input type="file" id="fGalInp" accept="image/*" multiple style="display:none;"></label>' +
-                fotoThumbs +
               '</div>' +
               '<div class="form-aksiyon-grup">' +
                 '<button type="submit" class="kaydet-btn">' + (ui.duzId ? 'GÜNCELLE' : 'KAYDET') + '</button>' +
                 '<button type="button" class="kaydet-yazdir-btn" id="kaydetYazdirBtn" title="Kaydet ve Yazdır">Yazdır</button>' +
               '</div>' +
             '</div>' +
+            fotoOnizlemeHtml +
             cariBilgiHtml +
             (duzeltMod ? '<div id="bakiyeDuzeltPanel" class="bakiye-duzelt-panel">' + bakiyeDuzeltPanelHtml() + '</div>' : '') +
             (ui.hata ? '<div style="margin-top:8px; font-size:12.5px; font-weight:600; color:#b92b27;">' + esc(ui.hata) + '</div>' : '') +
@@ -3072,9 +3083,10 @@ import './client-bridge.ts';
       : k.tur === 'transfer' ? 'TRANSFER MAKBUZU' : 'İŞLEM MAKBUZU';
     var bankaM = k.hedefBanka ? (k.banka + ' ➔ ' + k.hedefBanka) : (k.banka || '-');
     var fotoHtml = (k.fotolar && k.fotolar.length) ? '<div class="no-print" style="margin-top:10px; text-align:center;">' +
+      '<div style="font-size:11.5px; color:#54708f; font-weight:600; margin-bottom:5px;">Eklenen Fotoğraflar (' + k.fotolar.length + ') · Büyütmek için dokunun</div>' +
       k.fotolar.map(function (src) {
         var guvSrc = safeImgSrc(src);
-        return guvSrc ? '<img src="' + esc(guvSrc) + '" style="width:74px; height:54px; object-fit:cover; border-radius:4px; border:1px solid #bbb; margin:3px; cursor:pointer;" data-zoom="' + esc(guvSrc) + '">' : '';
+        return guvSrc ? '<img src="' + esc(guvSrc) + '" alt="Kayıt fotoğrafı" style="width:96px; height:72px; object-fit:cover; border-radius:6px; border:1px solid #96b3d0; margin:3px; cursor:pointer;" data-zoom="' + esc(guvSrc) + '">' : '';
       }).join('') +
       '</div>' : '';
 
@@ -4246,21 +4258,86 @@ import './client-bridge.ts';
     cizModulModal(false);
   }
 
-  function compressImg(file, cb) {
-    var r = new FileReader();
-    r.onload = function (ev) {
-      var img = new Image();
-      img.onload = function () {
+  function compressImg(file, cb, errCb) {
+    if (!file) { if (errCb) errCb('Dosya bulunamadı.'); return; }
+    var urlObj = '';
+    var done = false;
+    function finishErr(msg) {
+      if (done) return;
+      done = true;
+      if (urlObj && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+        try { URL.revokeObjectURL(urlObj); } catch (e) {}
+      }
+      if (errCb) errCb(msg);
+    }
+    function drawAndExport(img) {
+      try {
+        var w = img.naturalWidth || img.width || 0;
+        var h = img.naturalHeight || img.height || 0;
+        if (!w || !h) { finishErr('Fotoğraf okunamadı.'); return; }
+        var maxDim = 1000;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+          else { w = Math.round(w * maxDim / h); h = maxDim; }
+        }
         var c = document.createElement('canvas');
-        var w = img.width, h = img.height;
-        if (w > 1000) { h = Math.round(h * 1000 / w); w = 1000; }
-        c.width = w; c.height = h;
-        c.getContext('2d').drawImage(img, 0, 0, w, h);
-        cb(c.toDataURL('image/jpeg', 0.72));
+        c.width = Math.max(1, w);
+        c.height = Math.max(1, h);
+        var ctx = c.getContext('2d');
+        if (!ctx) { finishErr('Cihaz fotoğrafı işleyemedi.'); return; }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        var out = '';
+        try { out = c.toDataURL('image/jpeg', 0.72); } catch (e) {}
+        if (!out || !safeImgSrc(out)) {
+          var s = 0.7;
+          c.width = Math.max(1, Math.round(w * s));
+          c.height = Math.max(1, Math.round(h * s));
+          ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          out = c.toDataURL('image/jpeg', 0.62);
+        }
+        done = true;
+        if (urlObj && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+          try { URL.revokeObjectURL(urlObj); } catch (e) {}
+        }
+        if (safeImgSrc(out)) cb(out);
+        else if (errCb) errCb('Fotoğraf formatı desteklenmiyor.');
+      } catch (e) {
+        finishErr('Fotoğraf işlenirken bir sorun oluştu.');
+      }
+    }
+    function loadFromDataUrl() {
+      var r = new FileReader();
+      r.onload = function (ev) {
+        var img = new Image();
+        img.onload = function () { drawAndExport(img); };
+        img.onerror = function () { finishErr('Fotoğraf açılamadı. Lütfen tekrar deneyin.'); };
+        img.src = ev.target.result;
       };
-      img.src = ev.target.result;
-    };
-    r.readAsDataURL(file);
+      r.onerror = function () { finishErr('Fotoğraf okunamadı.'); };
+      r.readAsDataURL(file);
+    }
+    if (typeof URL !== 'undefined' && URL.createObjectURL) {
+      try {
+        urlObj = URL.createObjectURL(file);
+        var imgObj = new Image();
+        imgObj.onload = function () { drawAndExport(imgObj); };
+        imgObj.onerror = function () {
+          try { URL.revokeObjectURL(urlObj); } catch (e) {}
+          urlObj = '';
+          loadFromDataUrl();
+        };
+        imgObj.src = urlObj;
+        return;
+      } catch (e) {
+        urlObj = '';
+      }
+    }
+    loadFromDataUrl();
   }
 
   function bindEvents() {
@@ -4496,16 +4573,52 @@ import './client-bridge.ts';
       }
       guncelleBakiyeDuzeltPanel();
 
+      function formDegerleriniKoru() {
+        var tEl = document.getElementById('fTarih'); if (tEl) ui.tarih = tEl.value;
+        var aEl = document.getElementById('fAciklama'); if (aEl) ui.aciklama = aEl.value;
+        var anEl = document.getElementById('fAciklamaNot'); if (anEl) ui.aciklamaNot = anEl.value;
+        var tutEl = document.getElementById('fTutar'); if (tutEl) ui.tutar = tutEl.value;
+        var bEl = document.getElementById('fBanka'); if (bEl && !bEl.disabled) ui.banka = bEl.value;
+        var hbEl = document.getElementById('fHedefBanka'); if (hbEl) ui.hedefBanka = hbEl.value;
+      }
       var fotoYukle = function (ev) {
-        Array.prototype.slice.call(ev.target.files || []).forEach(function (f) {
-          compressImg(f, function (src) { if (ui.fotolar.length < 4) { ui.fotolar.push(src); render(); } });
-        });
+        var files = Array.prototype.slice.call(ev.target.files || []);
         ev.target.value = '';
+        if (!files.length) return;
+        formDegerleriniKoru();
+        if (ui.fotolar.length >= 4) {
+          toast('En fazla 4 fotoğraf ekleyebilirsiniz.');
+          return;
+        }
+        var kalan = 4 - ui.fotolar.length;
+        var eklenecek = files.slice(0, kalan);
+        if (files.length > kalan) {
+          toast('En fazla 4 fotoğraf eklenebilir, ilk ' + kalan + ' fotoğraf seçildi.');
+        }
+        ui.fotoYukleniyor = (ui.fotoYukleniyor || 0) + eklenecek.length;
+        render();
+        eklenecek.forEach(function (f) {
+          compressImg(f, function (src) {
+            ui.fotoYukleniyor = Math.max(0, (ui.fotoYukleniyor || 1) - 1);
+            if (ui.fotolar.length < 4) ui.fotolar.push(src);
+            formDegerleriniKoru();
+            render();
+          }, function (msg) {
+            ui.fotoYukleniyor = Math.max(0, (ui.fotoYukleniyor || 1) - 1);
+            toast(msg || 'Fotoğraf eklenemedi.');
+            formDegerleriniKoru();
+            render();
+          });
+        });
       };
       var fci = document.getElementById('fCamInp'); if (fci) fci.onchange = fotoYukle;
       var fgi = document.getElementById('fGalInp'); if (fgi) fgi.onchange = fotoYukle;
       document.querySelectorAll('[data-rmf]').forEach(function (b) {
-        b.onclick = function () { ui.fotolar.splice(Number(b.getAttribute('data-rmf')), 1); render(); };
+        b.onclick = function () {
+          formDegerleriniKoru();
+          ui.fotolar.splice(Number(b.getAttribute('data-rmf')), 1);
+          render();
+        };
       });
 
       var diBtn = document.getElementById('duzIptalBtn');
@@ -5405,7 +5518,7 @@ import './client-bridge.ts';
     if (veriGuncelleSuruyor) return;
     if (sessiz) {
       if (Date.now() - sonVeriGuncelleZaman < 8000) return;
-      if (ui.duzId) return;
+      if (ui.duzId || ui.fotoYukleniyor > 0 || (ui.fotolar && ui.fotolar.length)) return;
       var modalEl = document.getElementById('modalContainer');
       if (modalEl && modalEl.innerHTML.trim()) return;
       var activeEl = document.activeElement;
@@ -5420,7 +5533,7 @@ import './client-bridge.ts';
     var korunanUi = {
       sekme: ui.sekme, kat: ui.kat, opId: ui.opId, tarih: ui.tarih,
       banka: ui.banka, hedefBanka: ui.hedefBanka, kaynakKasa: ui.kaynakKasa,
-      hedefKasa: ui.hedefKasa, aciklama: ui.aciklama, tutar: ui.tutar,
+      hedefKasa: ui.hedefKasa, aciklama: ui.aciklama, aciklamaNot: ui.aciklamaNot, tutar: ui.tutar,
       fotolar: (ui.fotolar || []).slice(), aktifKasaId: data.aktifKasaId
     };
 
@@ -5437,6 +5550,7 @@ import './client-bridge.ts';
       ui.kaynakKasa = korunanUi.kaynakKasa;
       ui.hedefKasa = korunanUi.hedefKasa;
       ui.aciklama = korunanUi.aciklama;
+      ui.aciklamaNot = korunanUi.aciklamaNot || '';
       ui.tutar = korunanUi.tutar;
       ui.fotolar = korunanUi.fotolar;
       if (korunanUi.aktifKasaId && erisilebilirKasalar().some(function (x) { return x.id === korunanUi.aktifKasaId; })) {
