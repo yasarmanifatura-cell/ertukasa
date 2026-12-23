@@ -1291,7 +1291,7 @@ import './client-bridge.ts';
       var fotoOnizlemeHtml = (fotoThumbs || ui.fotoYukleniyor > 0) ? (
         '<div class="foto-onizleme-satir">' +
           '<span class="foto-onizleme-baslik">' +
-            (ui.fotoYukleniyor > 0 ? 'Fotoğraf hazırlanıyor...' : ('Eklenen Fotoğraflar (' + ui.fotolar.length + '/4) · Büyütmek için dokunun')) +
+            (ui.fotoYukleniyor > 0 ? 'Fotoğraf hazırlanıyor...' : ('Eklenen Fotoğraflar (' + ui.fotolar.length + '/10) · Büyütmek için dokunun')) +
           '</span>' +
           '<div class="foto-onizleme-liste">' + fotoThumbs + '</div>' +
         '</div>'
@@ -1347,7 +1347,7 @@ import './client-bridge.ts';
               '<input type="text" id="fAciklamaNot" class="aciklama-not-inp" value="' + esc(ui.aciklamaNot || '') + '" autocomplete="off" placeholder="' + (duzeltMod ? 'Ek açıklama (opsiyonel)...' : 'Açıklama / Not (opsiyonel)...') + '">' +
               '<input type="text" id="fTutar" style="width:' + (duzeltMod ? '175px' : '135px') + '; font-weight:bold; text-align:right;" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="' + esc(ui.tutar) + '" placeholder="' + (duzeltMod ? 'Güncel Bakiye' : 'Tutar') + '">' +
               '<div class="satir-ici-makbuz">' +
-                '<label class="foto-sec-btn" title="Kamera">' + (ui.fotolar.length ? ('Kamera (' + ui.fotolar.length + ')') : 'Kamera') + '<input type="file" id="fCamInp" accept="image/*" capture="environment" style="display:none;"></label>' +
+                '<label class="foto-sec-btn" title="Kamera">' + (ui.fotolar.length ? ('Kamera (' + ui.fotolar.length + '/10)') : 'Kamera') + '<input type="file" id="fCamInp" accept="image/*" capture="environment" style="display:none;"></label>' +
                 '<label class="foto-sec-btn yesil" title="Dekont Seç">Dekont<input type="file" id="fGalInp" accept="image/*" multiple style="display:none;"></label>' +
               '</div>' +
               '<div class="form-aksiyon-grup">' +
@@ -2474,6 +2474,12 @@ import './client-bridge.ts';
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('popstate', function (e) {
       if (!appGorunurMu()) return;
+      var fv = document.getElementById('fotoViewerOverlay');
+      if (fv) {
+        if (typeof fv.__kapat === 'function') fv.__kapat(true);
+        else fv.remove();
+        return;
+      }
       var mAcik = !!document.getElementById('mArka');
       if (mAcik) {
         closeModal(true);
@@ -4275,7 +4281,7 @@ import './client-bridge.ts';
         var w = img.naturalWidth || img.width || 0;
         var h = img.naturalHeight || img.height || 0;
         if (!w || !h) { finishErr('Fotoğraf okunamadı.'); return; }
-        var maxDim = 1000;
+        var maxDim = 1400;
         if (w > maxDim || h > maxDim) {
           if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
           else { w = Math.round(w * maxDim / h); h = maxDim; }
@@ -4289,7 +4295,7 @@ import './client-bridge.ts';
         ctx.fillRect(0, 0, c.width, c.height);
         ctx.drawImage(img, 0, 0, c.width, c.height);
         var out = '';
-        try { out = c.toDataURL('image/jpeg', 0.72); } catch (e) {}
+        try { out = c.toDataURL('image/jpeg', 0.8); } catch (e) {}
         if (!out || !safeImgSrc(out)) {
           var s = 0.7;
           c.width = Math.max(1, Math.round(w * s));
@@ -4586,21 +4592,21 @@ import './client-bridge.ts';
         ev.target.value = '';
         if (!files.length) return;
         formDegerleriniKoru();
-        if (ui.fotolar.length >= 4) {
-          toast('En fazla 4 fotoğraf ekleyebilirsiniz.');
+        if (ui.fotolar.length >= 10) {
+          toast('En fazla 10 fotoğraf ekleyebilirsiniz.');
           return;
         }
-        var kalan = 4 - ui.fotolar.length;
+        var kalan = 10 - ui.fotolar.length;
         var eklenecek = files.slice(0, kalan);
         if (files.length > kalan) {
-          toast('En fazla 4 fotoğraf eklenebilir, ilk ' + kalan + ' fotoğraf seçildi.');
+          toast('En fazla 10 fotoğraf eklenebilir, ilk ' + kalan + ' fotoğraf seçildi.');
         }
         ui.fotoYukleniyor = (ui.fotoYukleniyor || 0) + eklenecek.length;
         render();
         eklenecek.forEach(function (f) {
           compressImg(f, function (src) {
             ui.fotoYukleniyor = Math.max(0, (ui.fotoYukleniyor || 1) - 1);
-            if (ui.fotolar.length < 4) ui.fotolar.push(src);
+            if (ui.fotolar.length < 10) ui.fotolar.push(src);
             formDegerleriniKoru();
             render();
           }, function (msg) {
@@ -5497,18 +5503,279 @@ import './client-bridge.ts';
     var rawSrc = img.getAttribute('data-zoom') || img.src || '';
     var guvSrc = safeImgSrc(rawSrc);
     if (!guvSrc) return;
+
+    var scope = img.closest('.foto-onizleme-liste') || img.closest('.modal-kutu') || img.parentElement || document;
+    var allImgs = Array.prototype.slice.call(scope.querySelectorAll('img[data-zoom]'));
+    var list = [];
+    var startIdx = 0;
+    allImgs.forEach(function (el) {
+      var s = safeImgSrc(el.getAttribute('data-zoom') || el.src || '');
+      if (!s) return;
+      if (el === img) startIdx = list.length;
+      list.push(s);
+    });
+    if (!list.length) list = [guvSrc];
+
+    var eski = document.getElementById('fotoViewerOverlay');
+    if (eski) eski.remove();
+
+    var idx = startIdx;
+    var scale = 1;
+    var tx = 0;
+    var ty = 0;
+    var MIN_SCALE = 1;
+    var MAX_SCALE = 6;
+    var viewerPushed = false;
+
     var ov = document.createElement('div');
-    ov.className = 'modal-arka';
-    ov.style.zIndex = '1100';
+    ov.id = 'fotoViewerOverlay';
+    ov.className = 'foto-viewer-overlay';
+
+    var bar = document.createElement('div');
+    bar.className = 'foto-viewer-bar';
+
+    var sayac = document.createElement('span');
+    sayac.className = 'foto-viewer-sayac';
+
+    var btnPrev = document.createElement('button');
+    btnPrev.type = 'button'; btnPrev.className = 'fv-btn'; btnPrev.textContent = '‹ Önceki';
+    var btnNext = document.createElement('button');
+    btnNext.type = 'button'; btnNext.className = 'fv-btn'; btnNext.textContent = 'Sonraki ›';
+    var btnOut = document.createElement('button');
+    btnOut.type = 'button'; btnOut.className = 'fv-btn'; btnOut.textContent = '−'; btnOut.title = 'Küçült';
+    var pct = document.createElement('span');
+    pct.className = 'foto-viewer-pct'; pct.textContent = '100%';
+    var btnIn = document.createElement('button');
+    btnIn.type = 'button'; btnIn.className = 'fv-btn'; btnIn.textContent = '+'; btnIn.title = 'Büyüt';
+    var btnReset = document.createElement('button');
+    btnReset.type = 'button'; btnReset.className = 'fv-btn'; btnReset.textContent = 'Sıfırla';
+    var btnClose = document.createElement('button');
+    btnClose.type = 'button'; btnClose.className = 'fv-btn fv-kapat'; btnClose.textContent = 'Kapat ×';
+
+    var solGrup = document.createElement('div');
+    solGrup.className = 'fv-grup';
+    if (list.length > 1) {
+      solGrup.appendChild(btnPrev);
+      solGrup.appendChild(sayac);
+      solGrup.appendChild(btnNext);
+    } else {
+      sayac.textContent = '1 / 1';
+      solGrup.appendChild(sayac);
+    }
+
+    var sagGrup = document.createElement('div');
+    sagGrup.className = 'fv-grup';
+    sagGrup.appendChild(btnOut);
+    sagGrup.appendChild(pct);
+    sagGrup.appendChild(btnIn);
+    sagGrup.appendChild(btnReset);
+    sagGrup.appendChild(btnClose);
+
+    bar.appendChild(solGrup);
+    bar.appendChild(sagGrup);
+
+    var stage = document.createElement('div');
+    stage.className = 'foto-viewer-stage';
     var zoomImg = document.createElement('img');
-    zoomImg.src = guvSrc;
-    zoomImg.style.maxWidth = '92vw';
-    zoomImg.style.maxHeight = '88vh';
-    zoomImg.style.borderRadius = '8px';
-    zoomImg.style.border = '2px solid #fff';
-    ov.appendChild(zoomImg);
-    ov.onclick = function () { ov.remove(); };
+    zoomImg.className = 'foto-viewer-img';
+    zoomImg.draggable = false;
+    stage.appendChild(zoomImg);
+
+    var ipucu = document.createElement('div');
+    ipucu.className = 'foto-viewer-ipucu';
+    ipucu.textContent = list.length > 1
+      ? 'Fare tekerleği ile büyütün · Sürükleyerek kaydırın · Önceki/Sonraki ile geçiş yapın'
+      : 'Fare tekerleği ile büyütün · Sürükleyerek sağa/sola kaydırın · Çift tık ile yakınlaşın';
+
+    ov.appendChild(bar);
+    ov.appendChild(stage);
+    ov.appendChild(ipucu);
     document.body.appendChild(ov);
+
+    function clampPan() {
+      var sw = stage.clientWidth || window.innerWidth;
+      var sh = stage.clientHeight || window.innerHeight;
+      var iw = zoomImg.offsetWidth || 0;
+      var ih = zoomImg.offsetHeight || 0;
+      var maxX = Math.max(0, (iw * scale - sw) / 2 + 80);
+      var maxY = Math.max(0, (ih * scale - sh) / 2 + 80);
+      if (scale <= 1.01) { tx = 0; ty = 0; }
+      else {
+        tx = Math.max(-maxX, Math.min(maxX, tx));
+        ty = Math.max(-maxY, Math.min(maxY, ty));
+      }
+    }
+    function applyTransform() {
+      clampPan();
+      zoomImg.style.transform = 'translate3d(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px,0) scale(' + scale.toFixed(3) + ')';
+      pct.textContent = Math.round(scale * 100) + '%';
+      stage.classList.toggle('zoomed', scale > 1.02);
+    }
+    function resetView() {
+      scale = 1; tx = 0; ty = 0;
+      applyTransform();
+    }
+    function setZoom(nextScale, pivotClientX, pivotClientY) {
+      var clamped = Math.max(MIN_SCALE, Math.min(MAX_SCALE, nextScale));
+      if (Math.abs(clamped - scale) < 0.001) return;
+      if (pivotClientX != null && pivotClientY != null) {
+        var rect = stage.getBoundingClientRect();
+        var cx = pivotClientX - (rect.left + rect.width / 2);
+        var cy = pivotClientY - (rect.top + rect.height / 2);
+        var ratio = clamped / scale;
+        tx = cx - (cx - tx) * ratio;
+        ty = cy - (cy - ty) * ratio;
+      }
+      scale = clamped;
+      applyTransform();
+    }
+    function gosterFoto(yeniIdx) {
+      idx = (yeniIdx + list.length) % list.length;
+      zoomImg.src = list[idx];
+      sayac.textContent = (idx + 1) + ' / ' + list.length;
+      resetView();
+    }
+
+    function kapat(fromPop) {
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      if (ov.parentNode) ov.remove();
+      if (viewerPushed) {
+        viewerPushed = false;
+        if (fromPop !== true && window.history && window.history.replaceState && window.history.state && window.history.state.fotoViewer) {
+          try {
+            window.history.replaceState({ ertukasa: true, root: false, sekme: ui.sekme, modal: !!document.getElementById('mArka') }, '');
+          } catch (e) {}
+        }
+      }
+    }
+    ov.__kapat = kapat;
+
+    if (window.history && window.history.pushState) {
+      try {
+        window.history.pushState({ ertukasa: true, root: false, sekme: ui.sekme, modal: !!document.getElementById('mArka'), fotoViewer: true }, '');
+        viewerPushed = true;
+      } catch (e) {}
+    }
+
+    btnPrev.onclick = function (e) { e.stopPropagation(); gosterFoto(idx - 1); };
+    btnNext.onclick = function (e) { e.stopPropagation(); gosterFoto(idx + 1); };
+    btnIn.onclick = function (e) { e.stopPropagation(); setZoom(scale * 1.3); };
+    btnOut.onclick = function (e) { e.stopPropagation(); setZoom(scale / 1.3); };
+    btnReset.onclick = function (e) { e.stopPropagation(); resetView(); };
+    btnClose.onclick = function (e) { e.stopPropagation(); kapat(false); };
+    bar.onclick = function (e) { e.stopPropagation(); };
+
+    stage.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var factor = e.deltaY < 0 ? 1.18 : (1 / 1.18);
+      setZoom(scale * factor, e.clientX, e.clientY);
+    }, { passive: false });
+
+    var dragging = false;
+    var startX = 0, startY = 0, origTx = 0, origTy = 0;
+    var moved = false;
+    zoomImg.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      dragging = true;
+      moved = false;
+      startX = e.clientX; startY = e.clientY;
+      origTx = tx; origTy = ty;
+      stage.classList.add('dragging');
+    });
+    function onMouseMove(e) {
+      if (!dragging) return;
+      var dx = e.clientX - startX;
+      var dy = e.clientY - startY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+      if (scale > 1.02) {
+        tx = origTx + dx;
+        ty = origTy + dy;
+        applyTransform();
+      }
+    }
+    function onMouseUp() {
+      if (!dragging) return;
+      dragging = false;
+      stage.classList.remove('dragging');
+    }
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+
+    zoomImg.addEventListener('dblclick', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (scale > 1.05) resetView();
+      else setZoom(2.5, e.clientX, e.clientY);
+    });
+    stage.addEventListener('click', function (e) {
+      if (e.target === stage && !moved) kapat(false);
+      moved = false;
+    });
+
+    // Dokunmatik: 2 parmak zoom (pinch) + 1 parmak kaydırma
+    var pinchDist = 0, pinchScale = 1;
+    var touchPan = false, tStartX = 0, tStartY = 0, tOrigTx = 0, tOrigTy = 0;
+    var lastTap = 0;
+    stage.addEventListener('touchstart', function (e) {
+      if (e.touches.length === 2) {
+        touchPan = false;
+        var dx = e.touches[0].clientX - e.touches[1].clientX;
+        var dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchDist = Math.hypot(dx, dy);
+        pinchScale = scale;
+      } else if (e.touches.length === 1) {
+        var now = Date.now();
+        if (now - lastTap < 280) {
+          if (scale > 1.05) resetView();
+          else setZoom(2.5, e.touches[0].clientX, e.touches[0].clientY);
+          lastTap = 0;
+          return;
+        }
+        lastTap = now;
+        if (scale > 1.02) {
+          touchPan = true;
+          tStartX = e.touches[0].clientX;
+          tStartY = e.touches[0].clientY;
+          tOrigTx = tx;
+          tOrigTy = ty;
+        }
+      }
+    }, { passive: true });
+    stage.addEventListener('touchmove', function (e) {
+      if (e.touches.length === 2 && pinchDist > 0) {
+        e.preventDefault();
+        var dx = e.touches[0].clientX - e.touches[1].clientX;
+        var dy = e.touches[0].clientY - e.touches[1].clientY;
+        var dist = Math.hypot(dx, dy);
+        var mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        var my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        setZoom(pinchScale * (dist / pinchDist), mx, my);
+      } else if (touchPan && e.touches.length === 1) {
+        e.preventDefault();
+        tx = tOrigTx + (e.touches[0].clientX - tStartX);
+        ty = tOrigTy + (e.touches[0].clientY - tStartY);
+        applyTransform();
+      }
+    }, { passive: false });
+    stage.addEventListener('touchend', function (e) {
+      if (e && e.touches && e.touches.length < 2) pinchDist = 0;
+      touchPan = false;
+    }, { passive: true });
+
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); kapat(false); }
+      else if (e.key === '+' || e.key === '=') { e.preventDefault(); e.stopPropagation(); setZoom(scale * 1.25); }
+      else if (e.key === '-') { e.preventDefault(); e.stopPropagation(); setZoom(scale / 1.25); }
+      else if (e.key === '0') { e.preventDefault(); e.stopPropagation(); resetView(); }
+      else if (e.key === 'ArrowLeft' && list.length > 1) { e.preventDefault(); e.stopPropagation(); gosterFoto(idx - 1); }
+      else if (e.key === 'ArrowRight' && list.length > 1) { e.preventDefault(); e.stopPropagation(); gosterFoto(idx + 1); }
+    }
+    document.addEventListener('keydown', onKey, true);
+
+    gosterFoto(startIdx);
   });
 
   var sonVeriGuncelleZaman = 0;
