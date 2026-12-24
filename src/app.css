@@ -867,6 +867,21 @@
     border: 1px solid #38bdf8;
     padding: 9px 15px; border-radius: 7px; font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(14,34,57,0.25);
   }
+  .offline-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-top: 6px; padding: 7px 12px; border-radius: 7px;
+    background: #fff7e6; border: 1px solid #f0c36d; color: #6e4500;
+    font-size: 12.5px; font-weight: 600;
+  }
+  .offline-banner.syncing {
+    background: #eaf3ff; border-color: #9cc0e6; color: #124580;
+  }
+  .offline-banner-btn {
+    padding: 4px 10px; border-radius: 5px; border: 1px solid #c9922a;
+    background: #ffffff; color: #6e4500; font-size: 12px; font-weight: 700; cursor: pointer;
+    white-space: nowrap;
+  }
+  .offline-banner-btn:hover { background: #ffefd0; }
 
   @media (max-width: 768px) {
     .defter { padding: 0 8px calc(50px + env(safe-area-inset-bottom, 0px)) 8px; }

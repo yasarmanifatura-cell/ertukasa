@@ -246,12 +246,593 @@ import './client-bridge.ts';
 
   function captureSyncSnapshots() {
     lastSynced.settings = JSON.stringify(buildSettingsPayload());
-    lastSynced.staff = JSON.stringify(data.kullanicilar || []);
+    lastSynced.staff = JSON.stringify((data.kullanicilar || []).map(function (u) { return Object.assign({}, u, { sifre: '' }); }));
     lastSynced.registers = JSON.stringify(data.kasalar || []);
     lastSynced.transactions = JSON.stringify(data.kayitlar || []);
   }
 
   function renderCompanyOptions() {}
+
+  var OFFLINE_META_KEY = 'ertukasa_offline_meta';
+  var offlinePendingCount = 0;
+  var offlineSyncing = false;
+  var offlineModeRestored = false;
+  var offlineNeedsLogin = false;
+  var offlineLastErr = '';
+  var offlineSnapTimer = null;
+
+  var ErtuOffline = (function () {
+    var DB_NAME = 'ertukasa_offline_db';
+    var DB_VER = 1;
+    var dbPromise = null;
+    var memSnaps = {};
+    var memQueues = {};
+
+    function openDb() {
+      if (dbPromise) return dbPromise;
+      if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+      dbPromise = new Promise(function (resolve) {
+        try {
+          var req = indexedDB.open(DB_NAME, DB_VER);
+          req.onupgradeneeded = function (e) {
+            var db = e.target.result;
+            if (!db.objectStoreNames.contains('snapshots')) {
+              db.createObjectStore('snapshots', { keyPath: 'companyId' });
+            }
+            if (!db.objectStoreNames.contains('queue')) {
+              db.createObjectStore('queue', { keyPath: 'companyId' });
+            }
+          };
+          req.onsuccess = function (e) { resolve(e.target.result); };
+          req.onerror = function () { resolve(null); };
+          req.onblocked = function () { resolve(null); };
+        } catch (err) {
+          resolve(null);
+        }
+      });
+      return dbPromise;
+    }
+
+    function idbGet(storeName, key) {
+      return openDb().then(function (db) {
+        if (!db) return storeName === 'snapshots' ? (memSnaps[key] || null) : (memQueues[key] || null);
+        return new Promise(function (resolve) {
+          try {
+            var tx = db.transaction(storeName, 'readonly');
+            var req = tx.objectStore(storeName).get(key);
+            req.onsuccess = function () { resolve(req.result || null); };
+            req.onerror = function () { resolve(null); };
+          } catch (e) {
+            resolve(null);
+          }
+        });
+      });
+    }
+
+    function idbPut(storeName, val) {
+      if (storeName === 'snapshots') memSnaps[val.companyId] = val;
+      else memQueues[val.companyId] = val;
+      return openDb().then(function (db) {
+        if (!db) return;
+        return new Promise(function (resolve) {
+          try {
+            var tx = db.transaction(storeName, 'readwrite');
+            tx.objectStore(storeName).put(val);
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { resolve(); };
+            tx.onabort = function () { resolve(); };
+          } catch (e) {
+            resolve();
+          }
+        });
+      });
+    }
+
+    function idbDel(storeName, key) {
+      if (storeName === 'snapshots') delete memSnaps[key];
+      else delete memQueues[key];
+      return openDb().then(function (db) {
+        if (!db) return;
+        return new Promise(function (resolve) {
+          try {
+            var tx = db.transaction(storeName, 'readwrite');
+            tx.objectStore(storeName).delete(key);
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { resolve(); };
+          } catch (e) {
+            resolve();
+          }
+        });
+      });
+    }
+
+    function emptyQueue(cid) {
+      return {
+        companyId: String(cid),
+        txUpserts: {},
+        txDeletes: [],
+        hasSettings: false,
+        settings: null,
+        hasRegisters: false,
+        registers: null,
+        hasStaff: false,
+        staff: null,
+        updatedAt: Date.now()
+      };
+    }
+
+    return {
+      saveSnapshot: function (snap) {
+        if (!snap || snap.companyId === null || snap.companyId === undefined) return Promise.resolve();
+        var rec = Object.assign({}, snap, { companyId: String(snap.companyId), savedAt: Date.now() });
+        return idbPut('snapshots', rec);
+      },
+      getSnapshot: function (cid) {
+        if (cid === null || cid === undefined || cid === '') return Promise.resolve(null);
+        return idbGet('snapshots', String(cid));
+      },
+      getQueue: function (cid) {
+        if (cid === null || cid === undefined || cid === '') return Promise.resolve(null);
+        return idbGet('queue', String(cid));
+      },
+      enqueueDelta: function (cid, delta) {
+        var key = String(cid);
+        return idbGet('queue', key).then(function (existing) {
+          var q = existing ? Object.assign({}, emptyQueue(key), existing) : emptyQueue(key);
+          q.txUpserts = Object.assign({}, q.txUpserts || {});
+          var delSet = {};
+          (q.txDeletes || []).forEach(function (id) { delSet[String(id)] = true; });
+          if (delta.txDeletes && delta.txDeletes.length) {
+            delta.txDeletes.forEach(function (id) {
+              var sid = String(id);
+              delete q.txUpserts[sid];
+              delSet[sid] = true;
+            });
+          }
+          if (delta.txUpserts) {
+            Object.keys(delta.txUpserts).forEach(function (sid) {
+              delete delSet[sid];
+              q.txUpserts[sid] = delta.txUpserts[sid];
+            });
+          }
+          q.txDeletes = Object.keys(delSet);
+          if (delta.hasSettings) {
+            q.hasSettings = true;
+            q.settings = delta.settings;
+          }
+          if (delta.hasRegisters) {
+            q.hasRegisters = true;
+            q.registers = delta.registers;
+          }
+          if (delta.hasStaff) {
+            q.hasStaff = true;
+            q.staff = delta.staff;
+          }
+          q.updatedAt = Date.now();
+          return idbPut('queue', q).then(function () { return q; });
+        });
+      },
+      clearQueue: function (cid) {
+        if (cid === null || cid === undefined || cid === '') return Promise.resolve();
+        return idbDel('queue', String(cid));
+      },
+      clearCompany: function (cid) {
+        if (cid === null || cid === undefined || cid === '') return Promise.resolve();
+        var key = String(cid);
+        return Promise.all([idbDel('snapshots', key), idbDel('queue', key)]);
+      }
+    };
+  })();
+
+  function countQueueOps(q) {
+    if (!q) return 0;
+    return Object.keys(q.txUpserts || {}).length +
+      (Array.isArray(q.txDeletes) ? q.txDeletes.length : 0) +
+      (q.hasSettings ? 1 : 0) +
+      (q.hasRegisters ? 1 : 0) +
+      (q.hasStaff ? 1 : 0);
+  }
+
+  function isNetworkError(err) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+    if (!err) return false;
+    if (typeof TypeError !== 'undefined' && err instanceof TypeError) return true;
+    var msg = String(err.message || err || '');
+    return /failed to fetch|networkerror|network request failed|load failed|sunucu hatası \((502|503|504)\)|offline|timed? out/i.test(msg);
+  }
+
+  function isAuthExpiredError(err) {
+    if (!err) return false;
+    var msg = String(err.message || err || '');
+    return /oturum|yetkisiz|\(401\)|\(403\)|token/i.test(msg);
+  }
+
+  function saveOfflineMeta(cid, mode) {
+    try {
+      if (!cid) { localStorage.removeItem(OFFLINE_META_KEY); return; }
+      localStorage.setItem(OFFLINE_META_KEY, JSON.stringify({ companyId: String(cid), mode: mode || 'company' }));
+    } catch (e) {}
+  }
+
+  function readOfflineMeta() {
+    try {
+      var raw = localStorage.getItem(OFFLINE_META_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function buildCompanySnapshotObject() {
+    return {
+      companyId: activeCompanyId,
+      firmaKod: activeCompanyCode || '',
+      firmaAd: data.firmaAd,
+      lisans: companyLicense || null,
+      destekErisim: companySupportAccess || { aktif: false, bitisTarihi: null, verilenKisi: null, destekModu: false },
+      kutuSayisi: kutuAdet(),
+      sonKutuSayisi: data.sonKutuSayisi || 3,
+      kutuGoster: Boolean(kutuAdet() > 0),
+      sifreSor: Boolean(data.sifreSor),
+      yetkiAyar: data.yetkiAyar || defaultYetkiAyar(),
+      aktifKulId: data.aktifKulId,
+      aktifKasaId: data.aktifKasaId,
+      kullanicilar: (data.kullanicilar || []).map(function (u) {
+        return Object.assign({}, u, { sifre: '' });
+      }),
+      kasalar: data.kasalar || [],
+      kayitlar: data.kayitlar || []
+    };
+  }
+
+  function cacheCurrentSnapshot(immediate) {
+    if (!activeCompanyId) return;
+    var doSave = function () {
+      if (!activeCompanyId) return;
+      if (companySupportAccess && companySupportAccess.destekModu) return;
+      saveOfflineMeta(activeCompanyId, companySession ? 'company' : 'google');
+      ErtuOffline.saveSnapshot({
+        companyId: String(activeCompanyId),
+        mode: companySession ? 'company' : 'google',
+        session: companySession || null,
+        companies: cloudCompanies || [],
+        isProgramOwner: Boolean(isProgramOwner),
+        company: buildCompanySnapshotObject()
+      });
+    };
+    clearTimeout(offlineSnapTimer);
+    if (immediate) {
+      doSave();
+    } else {
+      offlineSnapTimer = setTimeout(doSave, 800);
+    }
+  }
+
+  function computeTxDelta(prevJsonStr, currList) {
+    var prevMap = {};
+    var prevList = [];
+    if (prevJsonStr) {
+      try { prevList = JSON.parse(prevJsonStr) || []; } catch (e) { prevList = []; }
+    }
+    prevList.forEach(function (tx) {
+      if (tx && tx.id !== undefined && tx.id !== null) {
+        prevMap[String(tx.id)] = JSON.stringify(tx);
+      }
+    });
+    var currIds = {};
+    var txUpserts = {};
+    var txDeletes = [];
+    (currList || []).forEach(function (tx) {
+      if (!tx || tx.id === undefined || tx.id === null) return;
+      var sid = String(tx.id);
+      currIds[sid] = true;
+      var str = JSON.stringify(tx);
+      if (prevMap[sid] !== str) {
+        txUpserts[sid] = tx;
+      }
+    });
+    Object.keys(prevMap).forEach(function (sid) {
+      if (!currIds[sid]) txDeletes.push(sid);
+    });
+    return { txUpserts: txUpserts, txDeletes: txDeletes };
+  }
+
+  function mergeQueueOntoCompany(serverCompany, q, isSaha) {
+    var mergedKayitlar = Array.isArray(serverCompany && serverCompany.kayitlar)
+      ? serverCompany.kayitlar.slice()
+      : [];
+    var idxById = {};
+    mergedKayitlar.forEach(function (tx, i) {
+      if (tx && tx.id !== undefined && tx.id !== null) idxById[String(tx.id)] = i;
+    });
+
+    var delMap = {};
+    ((q && q.txDeletes) || []).forEach(function (id) { delMap[String(id)] = true; });
+    if (Object.keys(delMap).length) {
+      mergedKayitlar = mergedKayitlar.filter(function (tx) {
+        if (!tx || tx.id === undefined || tx.id === null) return true;
+        var sid = String(tx.id);
+        if (!delMap[sid]) return true;
+        if (isSaha && tx.teslimEdildi) return true;
+        return false;
+      });
+      idxById = {};
+      mergedKayitlar.forEach(function (tx, i) {
+        if (tx && tx.id !== undefined && tx.id !== null) idxById[String(tx.id)] = i;
+      });
+    }
+
+    var upserts = (q && q.txUpserts) || {};
+    Object.keys(upserts).forEach(function (sid) {
+      var tx = upserts[sid];
+      if (!tx) return;
+      if (idxById[sid] !== undefined) {
+        var existing = mergedKayitlar[idxById[sid]];
+        if (isSaha && existing && existing.teslimEdildi) return;
+        mergedKayitlar[idxById[sid]] = tx;
+      } else {
+        idxById[sid] = mergedKayitlar.length;
+        mergedKayitlar.push(tx);
+      }
+    });
+
+    var mergedPayload = {};
+    if (Object.keys(delMap).length || Object.keys(upserts).length) {
+      mergedPayload.kayitlar = mergedKayitlar;
+    }
+    var mergedCompany = Object.assign({}, serverCompany, { kayitlar: mergedKayitlar });
+    if (!isSaha && q) {
+      if (q.hasSettings && q.settings) {
+        Object.assign(mergedPayload, q.settings);
+        Object.assign(mergedCompany, q.settings);
+      }
+      if (q.hasRegisters && Array.isArray(q.registers)) {
+        mergedPayload.kasalar = q.registers;
+        mergedCompany.kasalar = q.registers;
+      }
+      if (q.hasStaff && Array.isArray(q.staff)) {
+        mergedPayload.kullanicilar = q.staff;
+        mergedCompany.kullanicilar = q.staff.map(function (u) {
+          return Object.assign({}, u, { sifre: '' });
+        });
+      }
+    }
+    return { mergedPayload: mergedPayload, mergedCompany: mergedCompany };
+  }
+
+  function renderOfflineBanner() {
+    var el = document.getElementById('offlineBanner');
+    if (!el) return;
+    var online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    if (online && offlinePendingCount === 0 && !offlineSyncing) {
+      el.style.display = 'none';
+      el.textContent = '';
+      el.className = 'offline-banner no-print';
+      return;
+    }
+    el.style.display = 'flex';
+    el.textContent = '';
+    var msgSpan = document.createElement('span');
+    if (offlineSyncing) {
+      el.className = 'offline-banner syncing no-print';
+      msgSpan.textContent = 'Bağlantı geldi. Bekleyen ' + offlinePendingCount + ' işlem sunucuya yükleniyor...';
+      el.appendChild(msgSpan);
+      return;
+    }
+    el.className = 'offline-banner no-print';
+    if (!online) {
+      msgSpan.textContent = offlinePendingCount > 0
+        ? 'İnternet bağlantısı yok. ' + offlinePendingCount + ' işlem bu cihaza kaydedildi; bağlantı gelince otomatik yüklenecek.'
+        : 'İnternet bağlantısı yok. Çevrimdışı çalışıyorsunuz; yaptığınız işlemler bağlantı gelince otomatik yüklenecek.';
+      el.appendChild(msgSpan);
+      return;
+    }
+    if (offlineNeedsLogin) {
+      msgSpan.textContent = 'Bekleyen ' + offlinePendingCount + ' işlem var. Yüklemek için yeniden giriş yapın.';
+      el.appendChild(msgSpan);
+      return;
+    }
+    msgSpan.textContent = offlineLastErr
+      ? 'Bekleyen ' + offlinePendingCount + ' işlem yüklenemedi (' + offlineLastErr + ').'
+      : 'Bekleyen ' + offlinePendingCount + ' işlem yüklenmeyi bekliyor.';
+    el.appendChild(msgSpan);
+    var retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'offline-banner-btn';
+    retryBtn.id = 'offlineRetryBtn';
+    retryBtn.textContent = 'Şimdi Yükle';
+    retryBtn.addEventListener('click', function () { flushOfflineQueue(false); });
+    el.appendChild(retryBtn);
+  }
+
+  function loadOfflineQueueCount(cid) {
+    return ErtuOffline.getQueue(cid).then(function (q) {
+      offlinePendingCount = countQueueOps(q);
+      renderOfflineBanner();
+      return q;
+    });
+  }
+
+  function queueOfflineChange(delta, silentToast) {
+    if (!activeCompanyId) return Promise.resolve(null);
+    return ErtuOffline.enqueueDelta(activeCompanyId, delta).then(function (q) {
+      offlinePendingCount = countQueueOps(q);
+      offlineLastErr = '';
+      cacheCurrentSnapshot(true);
+      renderOfflineBanner();
+      if (!silentToast) {
+        toast('İnternet yok — işlem cihaza kaydedildi, bağlantı gelince otomatik yüklenecek.');
+      }
+      return null;
+    });
+  }
+
+  function flushOfflineQueue(sessiz) {
+    if (offlineSyncing || !activeCompanyId || !window.ErtuCloud) return Promise.resolve(false);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      renderOfflineBanner();
+      if (!sessiz) toast('İnternet bağlantısı yok.');
+      return Promise.resolve(false);
+    }
+    offlineSyncing = true;
+    offlineLastErr = '';
+    renderOfflineBanner();
+
+    var cid = activeCompanyId;
+    var isSaha = Boolean(companySession && companySession.role === 'saha');
+    var syncedCount = 0;
+
+    return ErtuOffline.getQueue(cid).then(function (q) {
+      var opCount = countQueueOps(q);
+      if (!opCount) {
+        offlinePendingCount = 0;
+        offlineNeedsLogin = false;
+        return false;
+      }
+      offlinePendingCount = opCount;
+      syncedCount = opCount;
+
+      var sessionReady = Promise.resolve(true);
+      if (offlineModeRestored || (companySession && !window.ErtuCloud.getCompanySession())) {
+        sessionReady = window.ErtuCloud.restoreCompanySession().then(function (res) {
+          if (!res) {
+            offlineNeedsLogin = true;
+            return false;
+          }
+          companySession = res.session;
+          if (Array.isArray(res.companies)) cloudCompanies = res.companies;
+          offlineModeRestored = false;
+          offlineNeedsLogin = false;
+          return true;
+        });
+      }
+
+      return sessionReady.then(function (ok) {
+        if (!ok) return false;
+        return window.ErtuCloud.loadCompany(Number(cid)).then(function (res) {
+          if (!res || !res.company) throw new Error('Sunucu verisi alınamadı.');
+          var merged = mergeQueueOntoCompany(res.company, q, isSaha);
+          var payloadKeys = Object.keys(merged.mergedPayload);
+          var uploadP = payloadKeys.length
+            ? window.ErtuCloud.syncState(cid, merged.mergedPayload)
+            : Promise.resolve({ ok: true });
+          return uploadP.then(function (syncRes) {
+            if (syncRes && Array.isArray(syncRes.companies)) {
+              cloudCompanies = syncRes.companies;
+              renderCompanyOptions();
+            }
+            return ErtuOffline.clearQueue(cid).then(function () {
+              offlinePendingCount = 0;
+              offlineModeRestored = false;
+              offlineNeedsLogin = false;
+              offlineLastErr = '';
+              var korunanSekme = ui.sekme;
+              var korunanKasa = data.aktifKasaId;
+              var korunanForm = {
+                kat: ui.kat, opId: ui.opId, tarih: ui.tarih,
+                banka: ui.banka, hedefBanka: ui.hedefBanka, kaynakKasa: ui.kaynakKasa,
+                hedefKasa: ui.hedefKasa, aciklama: ui.aciklama, aciklamaNot: ui.aciklamaNot,
+                tutar: ui.tutar, fotolar: (ui.fotolar || []).slice()
+              };
+              applyLoadedCompany(merged.mergedCompany, { skipCache: true });
+              ui.sekme = korunanSekme;
+              ui.kat = korunanForm.kat;
+              ui.opId = korunanForm.opId;
+              ui.tarih = korunanForm.tarih;
+              ui.banka = korunanForm.banka;
+              ui.hedefBanka = korunanForm.hedefBanka;
+              ui.kaynakKasa = korunanForm.kaynakKasa;
+              ui.hedefKasa = korunanForm.hedefKasa;
+              ui.aciklama = korunanForm.aciklama;
+              ui.aciklamaNot = korunanForm.aciklamaNot || '';
+              ui.tutar = korunanForm.tutar;
+              ui.fotolar = korunanForm.fotolar;
+              if (korunanKasa && erisilebilirKasalar().some(function (x) { return x.id === korunanKasa; })) {
+                data.aktifKasaId = korunanKasa;
+              }
+              cacheCurrentSnapshot(true);
+              render();
+              toast('İnternet bağlantısı geri geldi. Bekleyen ' + syncedCount + ' işlem yüklendi.');
+              return true;
+            });
+          });
+        });
+      });
+    }).catch(function (err) {
+      if (isAuthExpiredError(err)) {
+        offlineNeedsLogin = true;
+      } else {
+        offlineLastErr = isNetworkError(err)
+          ? 'bağlantı sorunu'
+          : (err && err.message ? err.message : 'yükleme hatası');
+      }
+      if (!sessiz) {
+        toast('Bekleyen işlemler yüklenemedi: ' + (err && err.message ? err.message : 'Bağlantı sorunu'));
+      }
+      return false;
+    }).finally(function () {
+      offlineSyncing = false;
+      renderOfflineBanner();
+    });
+  }
+
+  function applyPendingAndSyncAfterLoad(serverCompany) {
+    if (!serverCompany || !activeCompanyId) return Promise.resolve();
+    return ErtuOffline.getQueue(activeCompanyId).then(function (q) {
+      var cnt = countQueueOps(q);
+      offlinePendingCount = cnt;
+      if (cnt > 0) {
+        var isSaha = Boolean(companySession && companySession.role === 'saha');
+        var merged = mergeQueueOntoCompany(serverCompany, q, isSaha);
+        var korunanSekme = ui.sekme;
+        var korunanKasa = data.aktifKasaId;
+        applyLoadedCompany(merged.mergedCompany, { skipCache: true });
+        ui.sekme = korunanSekme;
+        if (korunanKasa && erisilebilirKasalar().some(function (x) { return x.id === korunanKasa; })) {
+          data.aktifKasaId = korunanKasa;
+        }
+        render();
+        renderOfflineBanner();
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          flushOfflineQueue(true);
+        }
+      } else {
+        offlineLastErr = '';
+        offlineNeedsLogin = false;
+        cacheCurrentSnapshot(false);
+        renderOfflineBanner();
+      }
+    });
+  }
+
+  function tryRestoreOfflineSnapshot(mode, expectedCompanyId, seq) {
+    var meta = readOfflineMeta();
+    var targetCid = expectedCompanyId || (meta && meta.companyId) || null;
+    if (!targetCid) return Promise.resolve(false);
+    return ErtuOffline.getSnapshot(targetCid).then(function (snap) {
+      if (!snap || !snap.company) return false;
+      if (seq !== undefined && seq !== sessionBootSeq) return false;
+      if (mode === 'company') {
+        if (!snap.session) return false;
+        companySession = snap.session;
+        cloudCompanies = snap.companies || [];
+      } else if (mode === 'google') {
+        companySession = null;
+        isProgramOwner = Boolean(snap.isProgramOwner);
+        cloudCompanies = snap.companies || [];
+      }
+      offlineModeRestored = true;
+      offlineNeedsLogin = false;
+      applyLoadedCompany(snap.company, { skipCache: true });
+      return loadOfflineQueueCount(activeCompanyId).then(function () {
+        showAppScreen();
+        render();
+        renderOfflineBanner();
+        toast('İnternet yok — son kayıtlı verilerle çevrimdışı açıldı.');
+        return true;
+      });
+    }).catch(function () { return false; });
+  }
 
   var SAYFA_BOYUTU = 25;
 
@@ -413,7 +994,7 @@ import './client-bridge.ts';
     return kasaRestored;
   }
 
-  function applyLoadedCompany(companyState) {
+  function applyLoadedCompany(companyState, opts) {
     activeCompanyId = companyState.companyId;
     activeCompanyCode = companyState.firmaKod || '';
     companyLicense = companyState.lisans || null;
@@ -442,6 +1023,9 @@ import './client-bridge.ts';
       if (ilkEr) data.aktifKasaId = ilkEr.id;
     }
     captureSyncSnapshots();
+    if (!(opts && opts.skipCache) && offlinePendingCount === 0) {
+      cacheCurrentSnapshot(false);
+    }
   }
 
   function save(forceAll, opts) {
@@ -449,12 +1033,30 @@ import './client-bridge.ts';
       return Promise.resolve(null);
     }
     var silentError = Boolean(opts && opts.silentError);
+    var isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+    var mustQueue = isOfflineNow || offlinePendingCount > 0 || offlineSyncing || offlineModeRestored;
+
     if (companySession && companySession.role === 'saha') {
       var tStrOnly = JSON.stringify(data.kayitlar || []);
       if (!forceAll && tStrOnly === lastSynced.transactions) return Promise.resolve(null);
       var prevTxOnly = lastSynced.transactions;
       lastSynced.transactions = tStrOnly;
-      return window.ErtuCloud.syncState(activeCompanyId, { kayitlar: data.kayitlar }).catch(function (err) {
+      if (mustQueue) {
+        var sahaDelta = computeTxDelta(prevTxOnly, data.kayitlar);
+        var sahaP = queueOfflineChange(sahaDelta, !isOfflineNow && offlinePendingCount > 0);
+        if (!isOfflineNow && !offlineSyncing) {
+          sahaP.then(function () { flushOfflineQueue(true); });
+        }
+        return sahaP;
+      }
+      return window.ErtuCloud.syncState(activeCompanyId, { kayitlar: data.kayitlar }).then(function (res) {
+        cacheCurrentSnapshot(false);
+        return res;
+      }).catch(function (err) {
+        if (isNetworkError(err)) {
+          var netDelta = computeTxDelta(prevTxOnly, data.kayitlar);
+          return queueOfflineChange(netDelta, false);
+        }
         if (lastSynced.transactions === tStrOnly) lastSynced.transactions = prevTxOnly;
         if (silentError) throw err;
         toast('Kaydetme hatası: ' + (err && err.message ? err.message : 'Bağlantı sorunu'));
@@ -478,11 +1080,16 @@ import './client-bridge.ts';
     var kStr = JSON.stringify(data.kasalar || []);
     var tStr = JSON.stringify(data.kayitlar || []);
 
+    var settingsChanged = forceAll || sStr !== lastSynced.settings;
+    var staffChanged = forceAll || hasPendingPins || uStr !== lastSynced.staff;
+    var regsChanged = forceAll || kStr !== lastSynced.registers;
+    var txChanged = forceAll || tStr !== lastSynced.transactions;
+
     var payload = {};
-    if (forceAll || sStr !== lastSynced.settings) Object.assign(payload, sObj);
-    if (forceAll || hasPendingPins || uStr !== lastSynced.staff) payload.kullanicilar = staffClone;
-    if (forceAll || kStr !== lastSynced.registers) payload.kasalar = data.kasalar;
-    if (forceAll || tStr !== lastSynced.transactions) payload.kayitlar = data.kayitlar;
+    if (settingsChanged) Object.assign(payload, sObj);
+    if (staffChanged) payload.kullanicilar = staffClone;
+    if (regsChanged) payload.kasalar = data.kasalar;
+    if (txChanged) payload.kayitlar = data.kayitlar;
 
     if (!Object.keys(payload).length) return Promise.resolve(null);
     if (hasPendingPins && Array.isArray(data.kullanicilar)) {
@@ -499,13 +1106,33 @@ import './client-bridge.ts';
     lastSynced.registers = kStr;
     lastSynced.transactions = tStr;
 
+    function buildManagerDelta() {
+      var d = txChanged ? computeTxDelta(prevSynced.transactions, data.kayitlar) : { txUpserts: {}, txDeletes: [] };
+      if (settingsChanged) { d.hasSettings = true; d.settings = sObj; }
+      if (regsChanged) { d.hasRegisters = true; d.registers = data.kasalar; }
+      if (staffChanged) { d.hasStaff = true; d.staff = staffClone; }
+      return d;
+    }
+
+    if (mustQueue) {
+      var qP = queueOfflineChange(buildManagerDelta(), !isOfflineNow && offlinePendingCount > 0);
+      if (!isOfflineNow && !offlineSyncing) {
+        qP.then(function () { flushOfflineQueue(true); });
+      }
+      return qP;
+    }
+
     return window.ErtuCloud.syncState(activeCompanyId, payload).then(function (res) {
       if (res && Array.isArray(res.companies)) {
         cloudCompanies = res.companies;
         renderCompanyOptions();
       }
+      cacheCurrentSnapshot(false);
       return res;
     }).catch(function (err) {
+      if (isNetworkError(err)) {
+        return queueOfflineChange(buildManagerDelta(), false);
+      }
       if (lastSynced.settings === sStr) lastSynced.settings = prevSynced.settings;
       if (lastSynced.staff === uStr) lastSynced.staff = prevSynced.staff;
       if (lastSynced.registers === kStr) lastSynced.registers = prevSynced.registers;
@@ -3751,8 +4378,12 @@ import './client-bridge.ts';
     if (!window.ErtuCloud || Number(companyId) === Number(activeCompanyId)) return;
     toast('Firma yükleniyor...');
     window.ErtuCloud.loadCompany(Number(companyId)).then(function (res) {
-      applyLoadedCompany(res.company);
+      offlinePendingCount = 0;
+      offlineModeRestored = false;
+      offlineNeedsLogin = false;
+      applyLoadedCompany(res.company, { skipCache: true });
       render();
+      applyPendingAndSyncAfterLoad(res.company);
       toast('Aktif firma: ' + data.firmaAd);
     }).catch(function (err) {
       toast('Firma açılamadı: ' + (err && err.message ? err.message : 'Hata'));
@@ -5782,6 +6413,15 @@ import './client-bridge.ts';
   var veriGuncelleSuruyor = false;
   function canliVeriGuncelle(sessiz) {
     if (!activeCompanyId || !window.ErtuCloud || (!cloudUser && !companySession)) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      renderOfflineBanner();
+      if (!sessiz) toast('İnternet bağlantısı yok.');
+      return;
+    }
+    if (offlinePendingCount > 0 || offlineModeRestored) {
+      flushOfflineQueue(sessiz);
+      return;
+    }
     if (veriGuncelleSuruyor) return;
     if (sessiz) {
       if (Date.now() - sonVeriGuncelleZaman < 8000) return;
@@ -5806,6 +6446,7 @@ import './client-bridge.ts';
 
     window.ErtuCloud.loadCompany(Number(activeCompanyId)).then(function (res) {
       if (!res || !res.company) return;
+      if (offlinePendingCount > 0) return;
       if (Array.isArray(res.companies)) cloudCompanies = res.companies;
       applyLoadedCompany(res.company);
       ui.sekme = korunanUi.sekme;
@@ -5826,6 +6467,7 @@ import './client-bridge.ts';
       render();
       if (!sessiz) toast('Tüm kasalar ve kayıtlar güncellendi.');
     }).catch(function (err) {
+      if (isNetworkError(err)) renderOfflineBanner();
       if (!sessiz) toast('Güncellenemedi: ' + (err && err.message ? err.message : 'Bağlantı hatası'));
     }).finally(function () {
       veriGuncelleSuruyor = false;
@@ -5836,15 +6478,47 @@ import './client-bridge.ts';
   var guncelleBtnEl = document.getElementById('guncelleVeriBtn');
   if (guncelleBtnEl) guncelleBtnEl.addEventListener('click', function () { canliVeriGuncelle(false); });
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') canliVeriGuncelle(true);
+    if (document.visibilityState === 'visible') {
+      if (offlinePendingCount > 0 && navigator.onLine) flushOfflineQueue(true);
+      else canliVeriGuncelle(true);
+    }
   });
+  window.addEventListener('online', function () {
+    renderOfflineBanner();
+    setTimeout(function () {
+      if (activeCompanyId && (offlinePendingCount > 0 || offlineModeRestored)) {
+        flushOfflineQueue(true);
+      } else {
+        canliVeriGuncelle(true);
+      }
+    }, 600);
+  });
+  window.addEventListener('offline', function () {
+    renderOfflineBanner();
+    toast('İnternet bağlantısı kesildi. Çevrimdışı devam edebilirsiniz.');
+  });
+  setInterval(function () {
+    if (activeCompanyId && typeof navigator !== 'undefined' && navigator.onLine !== false && (offlinePendingCount > 0 || offlineModeRestored) && !offlineSyncing && !offlineNeedsLogin) {
+      flushOfflineQueue(true);
+    }
+  }, 15000);
 
   document.getElementById('googleCikisBtn').addEventListener('click', function () {
-    showConfirm('Oturumu Kapat', 'Oturumunuzu kapatmak istiyor musunuz?', 'Çıkış Yap', function () {
+    var cikisMsg = offlinePendingCount > 0
+      ? 'İnternete henüz yüklenmemiş ' + offlinePendingCount + ' bekleyen işleminiz var. Çıkış yaparsanız bu cihazdaki bekleyen kayıtlar silinebilir. Yine de çıkış yapmak istiyor musunuz?'
+      : 'Oturumunuzu kapatmak istiyor musunuz?';
+    showConfirm('Oturumu Kapat', cikisMsg, 'Çıkış Yap', function () {
       var prevCompanyId = activeCompanyId;
       window.ErtuCloud.signOut().then(function () {
         try { sessionStorage.removeItem('ertukasa_boot_mode'); } catch (e) {}
         clearUiViewState(prevCompanyId);
+        saveOfflineMeta(null);
+        ErtuOffline.clearCompany(prevCompanyId);
+        offlinePendingCount = 0;
+        offlineModeRestored = false;
+        offlineNeedsLogin = false;
+        offlineLastErr = '';
+        renderOfflineBanner();
         companySession = null;
         cloudUser = null;
         isProgramOwner = false;
@@ -5988,9 +6662,13 @@ import './client-bridge.ts';
           sessionStorage.removeItem(uiStateStorageKey(res.company.companyId));
         }
       } catch (e) {}
-      applyLoadedCompany(res.company);
+      offlineNeedsLogin = false;
+      offlineModeRestored = false;
+      offlinePendingCount = 0;
+      applyLoadedCompany(res.company, { skipCache: true });
       showAppScreen();
       render();
+      applyPendingAndSyncAfterLoad(res.company);
       toast('Hoş geldiniz, ' + (res.session && res.session.staffName ? res.session.staffName : ''));
     }).catch(function (err) {
       btn.disabled = false;
@@ -6088,17 +6766,40 @@ import './client-bridge.ts';
       if (document.getElementById('appRoot').style.display !== 'flex') {
         showBootSplash('Oturum kontrol ediliyor...');
       }
-      var restoreP = initialCompanyRestorePromise || window.ErtuCloud.restoreCompanySession();
+      var restoreP = initialCompanyRestorePromise || window.ErtuCloud.restoreCompanySession().catch(function (err) {
+        return { __restoreError: err };
+      });
       initialCompanyRestorePromise = null;
       restoreP.then(function (res) {
         if (seq !== sessionBootSeq || cloudUser) return;
+        if (res && res.__restoreError) {
+          if (isNetworkError(res.__restoreError)) {
+            tryRestoreOfflineSnapshot('company', null, seq).then(function (restored) {
+              if (!restored && seq === sessionBootSeq && !cloudUser) {
+                activeCompanyId = null;
+                activeCompanyCode = '';
+                cloudCompanies = [];
+                showAuthScreen('İnternet bağlantısı yok. İlk giriş için bağlantı gereklidir.', true, '');
+              }
+            });
+            return;
+          }
+          activeCompanyId = null;
+          activeCompanyCode = '';
+          cloudCompanies = [];
+          showAuthScreen('Firmalar kendi şifreleriyle veya Google hesabıyla güvenle giriş yapabilir.', true, '');
+          return;
+        }
         if (res) {
           companySession = res.session;
           cloudCompanies = res.companies || [];
+          offlineModeRestored = false;
+          offlineNeedsLogin = false;
           try { sessionStorage.setItem('ertukasa_boot_mode', 'company'); } catch (e) {}
-          applyLoadedCompany(res.company);
+          applyLoadedCompany(res.company, { skipCache: true });
           showAppScreen();
           render();
+          applyPendingAndSyncAfterLoad(res.company);
           return;
         }
         try { sessionStorage.removeItem('ertukasa_boot_mode'); } catch (e) {}
@@ -6106,8 +6807,19 @@ import './client-bridge.ts';
         activeCompanyCode = '';
         cloudCompanies = [];
         showAuthScreen('Firmalar kendi şifreleriyle veya Google hesabıyla güvenle giriş yapabilir.', true, '');
-      }).catch(function () {
+      }).catch(function (err) {
         if (seq !== sessionBootSeq || cloudUser) return;
+        if (isNetworkError(err)) {
+          tryRestoreOfflineSnapshot('company', null, seq).then(function (restored) {
+            if (!restored && seq === sessionBootSeq && !cloudUser) {
+              activeCompanyId = null;
+              activeCompanyCode = '';
+              cloudCompanies = [];
+              showAuthScreen('İnternet bağlantısı yok. İlk giriş için bağlantı gereklidir.', true, '');
+            }
+          });
+          return;
+        }
         activeCompanyId = null;
         activeCompanyCode = '';
         cloudCompanies = [];
@@ -6170,19 +6882,33 @@ import './client-bridge.ts';
 
       var chosen = cloudCompanies.find(function (c) { return Number(c.id) === lastId; }) || cloudCompanies[0];
       if (preloadedRes && preloadedRes.company && Number(preloadedRes.company.companyId) === Number(chosen.id)) {
-        applyLoadedCompany(preloadedRes.company);
+        offlineModeRestored = false;
+        offlineNeedsLogin = false;
+        applyLoadedCompany(preloadedRes.company, { skipCache: true });
         showAppScreen();
         render();
+        applyPendingAndSyncAfterLoad(preloadedRes.company);
         return;
       }
       return window.ErtuCloud.loadCompany(chosen.id).then(function (compRes) {
         if (seq !== sessionBootSeq) return;
-        applyLoadedCompany(compRes.company);
+        offlineModeRestored = false;
+        offlineNeedsLogin = false;
+        applyLoadedCompany(compRes.company, { skipCache: true });
         showAppScreen();
         render();
+        applyPendingAndSyncAfterLoad(compRes.company);
       });
     }).catch(function (err) {
       if (seq !== sessionBootSeq) return;
+      if (isNetworkError(err)) {
+        tryRestoreOfflineSnapshot('google', lastId, seq).then(function (restored) {
+          if (!restored && seq === sessionBootSeq) {
+            showAuthScreen('İnternet bağlantısı yok. Bağlantı geldiğinde tekrar deneyebilirsiniz.', true, '');
+          }
+        });
+        return;
+      }
       showAuthScreen('Veriler yüklenirken bir sorun oluştu. Tekrar deneyebilirsiniz.', true, err && err.message ? err.message : 'Bağlantı hatası');
     });
   }
@@ -6193,14 +6919,25 @@ import './client-bridge.ts';
       if (res && !cloudUser && !companySession) {
         companySession = res.session;
         cloudCompanies = res.companies || [];
+        offlineModeRestored = false;
+        offlineNeedsLogin = false;
         try { sessionStorage.setItem('ertukasa_boot_mode', 'company'); } catch (e) {}
-        applyLoadedCompany(res.company);
+        applyLoadedCompany(res.company, { skipCache: true });
         showAppScreen();
         render();
+        applyPendingAndSyncAfterLoad(res.company);
       }
       return res;
-    }).catch(function () { return null; });
+    }).catch(function (err) {
+      return { __restoreError: err };
+    });
     window.ErtuCloud.onAuthChange(bootstrapSession);
+  }
+
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js').catch(function () {});
+    });
   }
 
   function fitFooterText() {
