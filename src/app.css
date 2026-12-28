@@ -125,6 +125,15 @@
     box-shadow: 0 8px 22px rgba(10, 34, 66, 0.22); transition: transform 0.15s, background 0.15s;
   }
   .giris-rehber-link:hover { background: #fff; transform: translateY(-1px); }
+  .giris-indir-link {
+    display: inline-flex; align-items: center; gap: 6px; padding: 10px 18px;
+    border-radius: 7px; background: rgba(14, 34, 57, 0.56); color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    font-size: 13.5px; font-weight: 700; text-decoration: none;
+    box-shadow: 0 8px 22px rgba(10, 34, 66, 0.22); transition: transform 0.15s, background 0.15s, border-color 0.15s;
+  }
+  .giris-indir-link:hover { background: rgba(14, 34, 57, 0.78); border-color: #fff; transform: translateY(-1px); }
 
   .giris-ozellik-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .giris-ozellik-kutu {

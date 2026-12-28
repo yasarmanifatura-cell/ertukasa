@@ -1,10 +1,12 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { sql } from 'drizzle-orm';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { signSessionToken, verifySessionToken } from './src/lib/auth-tokens.ts';
-import { ensureDbConnection } from './src/db/index.ts';
+import { db, ensureDbConnection } from './src/db/index.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   authenticateCompanyStaff,
@@ -891,8 +893,138 @@ app.delete(
   },
 );
 
+const metricsAttempts = new Map<string, { count: number; resetAt: number }>();
+const METRICS_WINDOW_MS = 60 * 60 * 1000;
+
+function checkSimpleRateLimit(bucket: string, ip: string, maxAttempts: number): boolean {
+  const now = Date.now();
+  if (metricsAttempts.size > 4000) {
+    for (const [k, v] of metricsAttempts.entries()) {
+      if (v.resetAt <= now) metricsAttempts.delete(k);
+    }
+  }
+  const key = `${bucket}:${ip}`;
+  const entry = metricsAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    metricsAttempts.set(key, { count: 1, resetAt: now + METRICS_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= maxAttempts) return false;
+  entry.count += 1;
+  return true;
+}
+
+function istanbulDayKey(offsetDays = 0): string {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(d);
+}
+
+function isLikelyBot(uaHeader: unknown): boolean {
+  if (typeof uaHeader !== 'string' || !uaHeader.trim()) return true;
+  return /bot|crawl|spider|slurp|headless|lighthouse|pingdom|uptime/i.test(uaHeader);
+}
+
+async function ensureSiteMetricsTable(): Promise<void> {
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS site_metrics (
+      day_key text PRIMARY KEY,
+      visits integer NOT NULL DEFAULT 0,
+      downloads integer NOT NULL DEFAULT 0,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+}
+
+app.post('/api/metrics/visit', async (req, res) => {
+  try {
+    const ip = getClientIp(req);
+    if (isLikelyBot(req.headers['user-agent']) || !checkSimpleRateLimit('visit', ip, 20)) {
+      res.json({ ok: true });
+      return;
+    }
+    const dayKey = istanbulDayKey();
+    await db.execute(sql`
+      INSERT INTO site_metrics (day_key, visits, downloads, updated_at)
+      VALUES (${dayKey}, 1, 0, now())
+      ON CONFLICT (day_key)
+      DO UPDATE SET visits = site_metrics.visits + 1, updated_at = now()
+    `);
+    res.json({ ok: true });
+  } catch (err) {
+    console.warn('POST /api/metrics/visit skipped:', err instanceof Error ? err.message : err);
+    res.json({ ok: true });
+  }
+});
+
+app.get('/api/download/local', async (req, res) => {
+  const prodPath = path.resolve(__dirname, 'dist', 'indir', 'ErtuKasa-Yerel.html');
+  const devPath = path.resolve(__dirname, 'public', 'indir', 'ErtuKasa-Yerel.html');
+  const filePath = fs.existsSync(prodPath) ? prodPath : fs.existsSync(devPath) ? devPath : null;
+  if (!filePath) {
+    res.status(404).send('İndirilebilir dosya bulunamadı.');
+    return;
+  }
+
+  const ip = getClientIp(req);
+  if (!isLikelyBot(req.headers['user-agent']) && checkSimpleRateLimit('download', ip, 30)) {
+    const dayKey = istanbulDayKey();
+    db.execute(sql`
+      INSERT INTO site_metrics (day_key, visits, downloads, updated_at)
+      VALUES (${dayKey}, 0, 1, now())
+      ON CONFLICT (day_key)
+      DO UPDATE SET downloads = site_metrics.downloads + 1, updated_at = now()
+    `).catch((err) => {
+      console.warn('Download counter increment skipped:', err instanceof Error ? err.message : err);
+    });
+  }
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="ErtuKasa-Yerel.html"');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(filePath);
+});
+
+app.get(
+  '/api/admin/metrics',
+  requireAuth,
+  requireProgramOwner,
+  async (_req: AuthRequest, res) => {
+    try {
+      const todayKey = istanbulDayKey(0);
+      const sevenDaysAgoKey = istanbulDayKey(-6);
+      const result = await db.execute(sql`
+        SELECT
+          COALESCE(SUM(visits), 0)::int AS total_visits,
+          COALESCE(SUM(CASE WHEN day_key = ${todayKey} THEN visits ELSE 0 END), 0)::int AS today_visits,
+          COALESCE(SUM(CASE WHEN day_key >= ${sevenDaysAgoKey} THEN visits ELSE 0 END), 0)::int AS last7_visits,
+          COALESCE(SUM(downloads), 0)::int AS total_downloads,
+          COALESCE(SUM(CASE WHEN day_key = ${todayKey} THEN downloads ELSE 0 END), 0)::int AS today_downloads,
+          COALESCE(SUM(CASE WHEN day_key >= ${sevenDaysAgoKey} THEN downloads ELSE 0 END), 0)::int AS last7_downloads
+        FROM site_metrics
+      `);
+      const row = (result.rows && result.rows[0] ? result.rows[0] : {}) as Record<string, unknown>;
+      res.json({
+        totalVisits: Number(row['total_visits'] || 0),
+        todayVisits: Number(row['today_visits'] || 0),
+        last7DaysVisits: Number(row['last7_visits'] || 0),
+        totalDownloads: Number(row['total_downloads'] || 0),
+        todayDownloads: Number(row['today_downloads'] || 0),
+        last7DaysDownloads: Number(row['last7_downloads'] || 0),
+      });
+    } catch (error: unknown) {
+      console.error('GET /api/admin/metrics failed:', error);
+      res.status(500).json({ error: 'Ziyaret istatistikleri alınamadı.' });
+    }
+  },
+);
+
 async function startServer() {
   await ensureDbConnection();
+  try {
+    await ensureSiteMetricsTable();
+  } catch (err) {
+    console.warn('ensureSiteMetricsTable skipped:', err instanceof Error ? err.message : err);
+  }
   const port = Number(process.env['PORT']) || 3000;
   const isProduction = process.env['NODE_ENV'] === 'production' || Boolean(process.env['RENDER']);
   if (!isProduction) {

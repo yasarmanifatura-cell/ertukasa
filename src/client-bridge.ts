@@ -56,6 +56,15 @@ export interface CloudUser {
   displayName: string | null;
 }
 
+export interface SiteMetrics {
+  totalVisits: number;
+  todayVisits: number;
+  last7DaysVisits: number;
+  totalDownloads: number;
+  todayDownloads: number;
+  last7DaysDownloads: number;
+}
+
 export interface CompanySessionInfo {
   mode: 'company';
   companyId: number;
@@ -195,6 +204,8 @@ export interface ErtuCloudBridge {
     ok: boolean;
     companies: AdminCompanySummary[];
   }>;
+  trackSiteVisit: () => void;
+  adminGetMetrics: () => Promise<SiteMetrics>;
   setSupportAccess: (
     companyId: number,
     input: { action: 'grant' | 'revoke'; durationHours?: number },
@@ -657,6 +668,25 @@ const bridge: ErtuCloudBridge = {
       method: 'DELETE',
     });
     return parseJsonOrThrow<{ ok: boolean; companies: AdminCompanySummary[] }>(res);
+  },
+
+  trackSiteVisit() {
+    try {
+      if (sessionStorage.getItem('ertukasa_visit_counted')) return;
+      sessionStorage.setItem('ertukasa_visit_counted', '1');
+    } catch {
+      // sessionStorage kapalıysa yine de tekil istek gönder
+    }
+    fetch('/api/metrics/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+    }).catch(() => undefined);
+  },
+
+  async adminGetMetrics() {
+    const res = await smartAuthFetch('/api/admin/metrics');
+    return parseJsonOrThrow<SiteMetrics>(res);
   },
 
   async setSupportAccess(companyId, input) {

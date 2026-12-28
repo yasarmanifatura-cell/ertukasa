@@ -6179,7 +6179,34 @@ import './client-bridge.ts';
     showModal('<div class="modal-ust"><h2>PROGRAM SAHİBİ · FİRMA &amp; LİSANS YÖNETİMİ</h2><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div><div style="padding:20px; text-align:center; color:#666;">Firmalar yükleniyor...</div>');
     document.getElementById('mKapat').onclick = closeModal;
 
-    function cizAdminModal(list) {
+    var sonMetrikler = null;
+    function formatSayi(n) {
+      return Number(n || 0).toLocaleString('tr-TR');
+    }
+
+    function cizAdminModal(list, metrics) {
+      if (metrics !== undefined) sonMetrikler = metrics;
+      var m = sonMetrikler;
+      var metrikHtml = m ? (
+        '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(135px, 1fr)); gap:8px; margin-bottom:14px;">' +
+          '<div style="background:#f3f8fe; border:1px solid #cfe0f5; border-radius:8px; padding:10px 12px;">' +
+            '<div style="font-size:11px; color:#47627e; font-weight:600; margin-bottom:2px;">Toplam Ziyaret</div>' +
+            '<div style="font-size:19px; font-weight:700; color:#0e2239; line-height:1.15;">' + formatSayi(m.totalVisits) + '</div>' +
+          '</div>' +
+          '<div style="background:#f3f8fe; border:1px solid #cfe0f5; border-radius:8px; padding:10px 12px;">' +
+            '<div style="font-size:11px; color:#47627e; font-weight:600; margin-bottom:2px;">Bugün Ziyaret</div>' +
+            '<div style="font-size:19px; font-weight:700; color:#1558a8; line-height:1.15;">' + formatSayi(m.todayVisits) + '</div>' +
+          '</div>' +
+          '<div style="background:#f3f8fe; border:1px solid #cfe0f5; border-radius:8px; padding:10px 12px;">' +
+            '<div style="font-size:11px; color:#47627e; font-weight:600; margin-bottom:2px;">Son 7 Gün</div>' +
+            '<div style="font-size:19px; font-weight:700; color:#0e2239; line-height:1.15;">' + formatSayi(m.last7DaysVisits) + '</div>' +
+          '</div>' +
+          '<div style="background:#eefaf3; border:1px solid #b8e3cb; border-radius:8px; padding:10px 12px;">' +
+            '<div style="font-size:11px; color:#1f6a46; font-weight:600; margin-bottom:2px;">Ücretsiz Sürüm İndirme</div>' +
+            '<div style="font-size:19px; font-weight:700; color:#0f7644; line-height:1.15;">' + formatSayi(m.totalDownloads) + ' <span style="font-size:11px; font-weight:600; color:#3d7a5c;">(Bugün: ' + formatSayi(m.todayDownloads) + ')</span></div>' +
+          '</div>' +
+        '</div>'
+      ) : '';
       var listHtml = list.map(function (c) {
         var aktif = Number(c.id) === Number(activeCompanyId);
         var badgeStyle = 'background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;';
@@ -6237,6 +6264,7 @@ import './client-bridge.ts';
 
       showModal(
         '<div class="modal-ust"><h2>PROGRAM SAHİBİ · FİRMA &amp; LİSANS YÖNETİMİ</h2><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
+        metrikHtml +
         '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">' +
           '<span style="font-size:13px; color:#555;">Sistemde toplam <strong>' + list.length + '</strong> kayıtlı firma · <span style="font-size:12px; color:#47627e;">Müşteri kayıtları firma onayı olmadan gizlidir</span></span>' +
           '<button type="button" class="aksiyon-btn koyu" id="fmYeniBtn">+ Yeni Müşteri Firması Aç</button>' +
@@ -6300,8 +6328,12 @@ import './client-bridge.ts';
       });
     }
 
-    window.ErtuCloud.adminListCompanies().then(function (res) {
-      cizAdminModal(res.companies || []);
+    var metricsPromise = window.ErtuCloud.adminGetMetrics
+      ? window.ErtuCloud.adminGetMetrics().catch(function () { return null; })
+      : Promise.resolve(null);
+
+    Promise.all([window.ErtuCloud.adminListCompanies(), metricsPromise]).then(function (results) {
+      cizAdminModal((results[0] && results[0].companies) || [], results[1]);
     }).catch(function (err) {
       closeModal();
       toast(err && err.message ? err.message : 'Firmalar alınamadı.');
@@ -8632,6 +8664,7 @@ import './client-bridge.ts';
 
   function startCloudBridge() {
     if (!window.ErtuCloud) return;
+    if (window.ErtuCloud.trackSiteVisit) window.ErtuCloud.trackSiteVisit();
     initialCompanyRestorePromise = window.ErtuCloud.restoreCompanySession().then(function (res) {
       if (res && !cloudUser && !companySession) {
         companySession = res.session;
