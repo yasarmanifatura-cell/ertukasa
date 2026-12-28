@@ -170,6 +170,8 @@ const DEFAULT_YETKI: YetkiAyar = {
   kisiYetki: {},
   cariListesi: [],
   cariGuncelleme: null,
+  cariBazTs: null,
+  cariBazTarih: null,
   isCustomerOrg: false,
   supportAccessExpiresAt: null,
   supportAccessGrantedBy: null,
@@ -239,12 +241,32 @@ function sanitizeYetki(raw?: Partial<YetkiAyar> | null): YetkiAyar {
         typeof item.not === 'string' && item.not.trim()
           ? item.not.trim().slice(0, 160)
           : undefined;
-      cariClean.push(not ? { ad, bakiye, not } : { ad, bakiye });
+      const itemBazTs =
+        typeof item.bazTs === 'number' && Number.isFinite(item.bazTs) && item.bazTs > 0
+          ? Math.floor(item.bazTs)
+          : undefined;
+      const itemBazTarih =
+        typeof item.bazTarih === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.bazTarih.trim())
+          ? item.bazTarih.trim()
+          : undefined;
+      const cleanItem: CariListItem = { ad, bakiye };
+      if (not) cleanItem.not = not;
+      if (itemBazTs) cleanItem.bazTs = itemBazTs;
+      if (itemBazTarih) cleanItem.bazTarih = itemBazTarih;
+      cariClean.push(cleanItem);
     }
   }
   const cariGuncelleme =
     typeof raw?.cariGuncelleme === 'string' && raw.cariGuncelleme.trim()
       ? raw.cariGuncelleme.trim().slice(0, 40)
+      : null;
+  const cariBazTs =
+    typeof raw?.cariBazTs === 'number' && Number.isFinite(raw.cariBazTs) && raw.cariBazTs > 0
+      ? Math.floor(raw.cariBazTs)
+      : null;
+  const cariBazTarih =
+    typeof raw?.cariBazTarih === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.cariBazTarih.trim())
+      ? raw.cariBazTarih.trim()
       : null;
   const expVal =
     typeof raw?.supportAccessExpiresAt === 'number' &&
@@ -265,6 +287,8 @@ function sanitizeYetki(raw?: Partial<YetkiAyar> | null): YetkiAyar {
     kisiYetki: kisiClean,
     cariListesi: cariClean,
     cariGuncelleme,
+    cariBazTs,
+    cariBazTarih,
     isCustomerOrg: Boolean(raw?.isCustomerOrg),
     supportAccessExpiresAt: expVal,
     supportAccessGrantedBy: grantedBy,

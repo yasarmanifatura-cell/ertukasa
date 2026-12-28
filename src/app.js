@@ -17,7 +17,19 @@ import './client-bridge.ts';
     { key: 'banka', icon: '', label: 'BANKA', short: 'BANKA' },
     { key: 'kredi', icon: '', label: 'KREDİ KARTI', short: 'KREDİ K.' },
     { key: 'bakiye', icon: '', label: 'BAKİYE İŞLEMLERİ', short: 'BAKİYE' },
-    { key: 'kasa', icon: '', label: 'KASA TRANSFERİ', short: 'KASA TRANSFER', managerOnly: true }
+    { key: 'kasa', icon: '', label: 'KASA TRANSFERİ', short: 'KASA TRANSFER', managerOnly: true },
+    { key: 'kapanis', icon: '', label: 'KASA KAPANIŞ', short: 'KAPANIŞ' }
+  ];
+
+  var KASA_KUPURLER = [
+    { deger: 200, key: '200', etiket: '200 TL' },
+    { deger: 100, key: '100', etiket: '100 TL' },
+    { deger: 50, key: '50', etiket: '50 TL' },
+    { deger: 20, key: '20', etiket: '20 TL' },
+    { deger: 10, key: '10', etiket: '10 TL' },
+    { deger: 5, key: '5', etiket: '5 TL' },
+    { deger: 1, key: '1', etiket: '1 TL' },
+    { deger: 0.5, key: '0.5', etiket: '0,50 TL' }
   ];
 
   var OPERATIONS = [
@@ -57,7 +69,10 @@ import './client-bridge.ts';
     { id: 'borc-ekle', cat: 'bakiye', btn: '- BORÇ EKLE', name: 'Borç Ekle', tur: 'bakiye', bank: 'hayir', saha: false },
     { id: 'alacak-ekle', cat: 'bakiye', btn: '+ ALACAK EKLE', name: 'Alacak Ekle', tur: 'bakiye', bank: 'hayir', saha: false },
 
-    { id: 'kasa-transferi', cat: 'kasa', btn: '⇄ KASA TRANSFERİ', name: 'Kasa Transferi', tur: 'transfer', bank: 'kasa', saha: false, managerOnly: true }
+    { id: 'kasa-transferi', cat: 'kasa', btn: '⇄ KASA TRANSFERİ', name: 'Kasa Transferi', tur: 'transfer', bank: 'kasa', saha: false, managerOnly: true },
+
+    { id: 'kasa-eksigi', cat: 'kapanis', btn: '- KASA EKSİĞİ', name: 'Kasa Eksiği', tur: 'gider', bank: 'hayir', saha: true },
+    { id: 'kasa-fazlasi', cat: 'kapanis', btn: '+ KASA FAZLASI', name: 'Kasa Fazlası', tur: 'gelir', bank: 'hayir', saha: true }
   ];
 
   function bugunIso() {
@@ -147,7 +162,7 @@ import './client-bridge.ts';
   }
 
   function defaultYetkiAyar() {
-    return { yoneticiArama: true, yoneticiBakiye: true, yoneticiOps: {}, sahaOps: {}, silinenKasalar: {}, kisiYetki: {}, cariListesi: [], cariGuncelleme: null };
+    return { yoneticiArama: true, yoneticiBakiye: true, yoneticiOps: {}, sahaOps: {}, silinenKasalar: {}, kisiYetki: {}, cariListesi: [], cariGuncelleme: null, cariBazTs: null, cariBazTarih: null };
   }
 
   function defaultData() {
@@ -201,10 +216,16 @@ import './client-bridge.ts';
     ya.silinenKasalar = Object.assign({}, ya.silinenKasalar || {});
     ya.kisiYetki = Object.assign({}, ya.kisiYetki || {});
     ya.cariListesi = Array.isArray(ya.cariListesi) ? ya.cariListesi.map(function (c) {
-      return { ad: String((c && c.ad) || '').trim(), bakiye: Number(c && c.bakiye) || 0, not: (c && c.not) ? String(c.not).trim() : '' };
+      var item = { ad: String((c && c.ad) || '').trim(), bakiye: Number(c && c.bakiye) || 0, not: (c && c.not) ? String(c.not).trim() : '' };
+      if (c && typeof c.bazTs === 'number' && isFinite(c.bazTs) && c.bazTs > 0) item.bazTs = Math.floor(c.bazTs);
+      if (c && typeof c.bazTarih === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.bazTarih.trim())) item.bazTarih = c.bazTarih.trim();
+      return item;
     }).filter(function (c) { return Boolean(c.ad); }) : [];
     ya.cariGuncelleme = ya.cariGuncelleme ? String(ya.cariGuncelleme) : null;
+    ya.cariBazTs = (typeof ya.cariBazTs === 'number' && isFinite(ya.cariBazTs) && ya.cariBazTs > 0) ? Math.floor(ya.cariBazTs) : null;
+    ya.cariBazTarih = (typeof ya.cariBazTarih === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ya.cariBazTarih.trim())) ? ya.cariBazTarih.trim() : null;
     p.yetkiAyar = ya;
+    cariCacheRev++;
     (p.kullanicilar || []).forEach(function (u) {
       if (u.ozelOps && typeof u.ozelOps === 'object') u.ozelOps = Object.assign({}, u.ozelOps);
     });
@@ -880,7 +901,10 @@ import './client-bridge.ts';
     bakiyeKasa: 'hepsi',
     bakiyeOzetAcik: false,
     bakiyeLimit: SAYFA_BOYUTU,
-    cariKelime: ''
+    bakiyeSadeceBazSonrasi: false,
+    cariKelime: '',
+    cariSadeceHareketli: false,
+    cariLimit: 50
   };
 
   function dahaFazlaBarHtml(gosterilen, toplam, tip) {
@@ -930,7 +954,10 @@ import './client-bridge.ts';
     ui.islemLimit = SAYFA_BOYUTU;
     ui.aramaLimit = SAYFA_BOYUTU;
     ui.bakiyeLimit = SAYFA_BOYUTU;
+    ui.bakiyeSadeceBazSonrasi = false;
     ui.cariKelime = '';
+    ui.cariSadeceHareketli = false;
+    ui.cariLimit = 50;
   }
 
   function uiStateStorageKey(cid) {
@@ -1029,6 +1056,7 @@ import './client-bridge.ts';
   }
 
   function save(forceAll, opts) {
+    cariCacheRev++;
     if (!activeCompanyId || !window.ErtuCloud || (!cloudUser && !companySession)) {
       return Promise.resolve(null);
     }
@@ -1368,20 +1396,38 @@ import './client-bridge.ts';
     }
     return aktifKasa();
   }
+  var cariCacheRev = 1;
+  var _cariCacheKey = '';
+  var _cariHareketMap = null;
+  var _cariByKeyMap = null;
+  var _cariByKeyRev = '';
+
+  function normCariKey(ad) {
+    return String(ad || '').trim().toLocaleLowerCase('tr');
+  }
   function cariListesi() {
     return (data.yetkiAyar && Array.isArray(data.yetkiAyar.cariListesi)) ? data.yetkiAyar.cariListesi : [];
   }
-  function cariBul(ad) {
-    var key = String(ad || '').trim().toLocaleLowerCase('tr');
-    if (!key) return null;
+  function cariIndexMap() {
     var list = cariListesi();
+    var key = cariCacheRev + ':' + list.length + ':' + (data.yetkiAyar && data.yetkiAyar.cariBazTs || 0);
+    if (_cariByKeyMap && _cariByKeyRev === key) return _cariByKeyMap;
+    var map = Object.create(null);
     for (var i = 0; i < list.length; i++) {
-      if (String(list[i].ad || '').trim().toLocaleLowerCase('tr') === key) return list[i];
+      var k = normCariKey(list[i].ad);
+      if (k && !map[k]) map[k] = list[i];
     }
-    return null;
+    _cariByKeyMap = map;
+    _cariByKeyRev = key;
+    return map;
+  }
+  function cariBul(ad) {
+    var key = normCariKey(ad);
+    if (!key) return null;
+    return cariIndexMap()[key] || null;
   }
   function cariKismiAra(q, limit) {
-    var key = String(q || '').trim().toLocaleLowerCase('tr');
+    var key = normCariKey(q);
     if (key.length < 3) return [];
     var out = [], list = cariListesi();
     for (var i = 0; i < list.length; i++) {
@@ -1392,11 +1438,196 @@ import './client-bridge.ts';
     }
     return out;
   }
+  function cariEtkiIsareti(k) {
+    if (!k || k.ad === 'Kasa Kapanış') return 0;
+    if (k.tur === 'transfer' || k.tur === 'kredi' || k.tur === 'gider') return 0;
+    var s = tersIsaret(k);
+    if (s === '+') return 1;
+    if (s === '-') return -1;
+    return 0;
+  }
+  function cariHareketSonrasiMi(k, bazTarih, bazTs) {
+    if (!bazTarih && !bazTs) return false;
+    var kt = String(k.tarih || '');
+    if (bazTarih) {
+      if (kt < bazTarih) return false;
+      if (kt > bazTarih) return true;
+      return Number(k.id) > (Number(bazTs) || 0);
+    }
+    return Number(k.id) > Number(bazTs);
+  }
+  function birGunOnceIso(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if (!m) return bugunIso();
+    var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1));
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+  function cariDevirKaydiMi(k) {
+    if (!k || k.tur !== 'bakiye') return false;
+    var not = aciklamaAyir(k.aciklama).not || '';
+    return not === 'Cari Devir' || not.indexOf('Cari Devir (') === 0;
+  }
+  function cariDevirYazToplu(entries, mod) {
+    // mod: 'ekle' (excel/giris tutarini devir satiri olarak yazar) | 'esitle' (toplam = hedef tutar olacak farki devir satiri olarak yazar)
+    if (!entries || !entries.length) return { eklenen: 0, silinen: 0 };
+    var targetKeys = Object.create(null);
+    for (var i = 0; i < entries.length; i++) {
+      var kAd = normCariKey(entries[i].ad);
+      if (kAd) targetKeys[kAd] = true;
+    }
+
+    var digerToplam = Object.create(null);
+    var enErkenTarih = Object.create(null);
+    var yeniMevcut = [];
+    var silinen = 0;
+    var txList = data.kayitlar || [];
+    var maxExistingId = 0;
+
+    for (var t = 0; t < txList.length; t++) {
+      var rec = txList[t];
+      var rid = Number(rec.id) || 0;
+      if (rid > maxExistingId) maxExistingId = rid;
+      var ck = normCariKey(aciklamaAyir(rec.aciklama).ad);
+      if (ck && targetKeys[ck] && cariDevirKaydiMi(rec)) {
+        silinen++;
+        continue;
+      }
+      yeniMevcut.push(rec);
+      if (ck && targetKeys[ck]) {
+        var sign = cariEtkiIsareti(rec);
+        if (sign) {
+          digerToplam[ck] = (digerToplam[ck] || 0) + (Number(rec.tutar) || 0) * sign;
+          var rTar = String(rec.tarih || '');
+          if (rTar && (!enErkenTarih[ck] || rTar < enErkenTarih[ck])) {
+            enErkenTarih[ck] = rTar;
+          }
+        }
+      }
+    }
+
+    var kul = aktifKul();
+    var kId = anaKasa().id;
+    var baseId = Math.max(Date.now(), maxExistingId + 1);
+    var bugun = bugunIso();
+    var eklenecek = [];
+
+    for (var j = 0; j < entries.length; j++) {
+      var ent = entries[j];
+      var ad = String(ent.ad || '').trim();
+      var key = normCariKey(ad);
+      if (!ad || !key) continue;
+      var hedef = Number(ent.tutar) || 0;
+      var devirTutar = mod === 'esitle'
+        ? Number((hedef - (digerToplam[key] || 0)).toFixed(2))
+        : Number(hedef.toFixed(2));
+      if (Math.abs(devirTutar) < 0.005) continue;
+      var tarih = enErkenTarih[key] ? birGunOnceIso(enErkenTarih[key]) : bugun;
+      var notClean = String(ent.not || '').trim();
+      var aciklama = ad + ' · Cari Devir' + (notClean ? ' (' + notClean + ')' : '');
+      eklenecek.push({
+        id: baseId + eklenecek.length,
+        kasaId: kId,
+        tarih: tarih,
+        tur: 'bakiye',
+        ad: devirTutar > 0 ? 'Borç Ekle' : 'Alacak Ekle',
+        aciklama: aciklama,
+        tutar: Number(Math.abs(devirTutar).toFixed(2)),
+        fotolar: [],
+        kutular: { s: false, m: false, k: false },
+        olusturanId: kul.id,
+        olusturanAd: kul.ad
+      });
+    }
+
+    data.kayitlar = eklenecek.length ? eklenecek.concat(yeniMevcut) : yeniMevcut;
+    cariCacheRev++;
+    return { eklenen: eklenecek.length, silinen: silinen };
+  }
+  function cariGlobalBaz() {
+    var ya = data.yetkiAyar || {};
+    return {
+      ts: (typeof ya.cariBazTs === 'number' && ya.cariBazTs > 0) ? ya.cariBazTs : null,
+      tarih: ya.cariBazTarih || null
+    };
+  }
+  function cariHareketHaritasi() {
+    var txList = data.kayitlar || [];
+    var cacheKey = cariCacheRev + ':' + txList.length;
+    if (_cariHareketMap && _cariCacheKey === cacheKey) return _cariHareketMap;
+    var map = Object.create(null);
+    for (var i = 0; i < txList.length; i++) {
+      var k = txList[i];
+      var sign = cariEtkiIsareti(k);
+      if (!sign) continue;
+      var cAd = aciklamaAyir(k.aciklama).ad;
+      var ck = normCariKey(cAd);
+      if (!ck) continue;
+      var amt = (Number(k.tutar) || 0) * sign;
+      var isDevir = cariDevirKaydiMi(k);
+      var entry = map[ck];
+      if (!entry) {
+        map[ck] = {
+          toplam: amt,
+          devir: isDevir ? amt : 0,
+          islem: isDevir ? 0 : amt,
+          adet: 1,
+          islemAdet: isDevir ? 0 : 1,
+          sonTarih: k.tarih || '',
+          sonIslem: k.ad || ''
+        };
+      } else {
+        entry.toplam += amt;
+        if (isDevir) {
+          entry.devir += amt;
+        } else {
+          entry.islem += amt;
+          entry.islemAdet += 1;
+        }
+        entry.adet += 1;
+        if ((k.tarih || '') >= entry.sonTarih) {
+          entry.sonTarih = k.tarih || '';
+          entry.sonIslem = k.ad || '';
+        }
+      }
+    }
+    _cariHareketMap = map;
+    _cariCacheKey = cacheKey;
+    return map;
+  }
+  function cariCanliBilgi(c) {
+    if (!c) return null;
+    var legacyBakiye = Number(c.bakiye) || 0;
+    var h = cariHareketHaritasi()[normCariKey(c.ad)];
+    var devirDefter = h ? h.devir : 0;
+    var islem = h ? h.islem : 0;
+    var adet = h ? h.adet : 0;
+    var islemAdet = h ? h.islemAdet : 0;
+    var devirToplam = Number((devirDefter + legacyBakiye).toFixed(2));
+    islem = Number(islem.toFixed(2));
+    var guncel = Number((devirToplam + islem).toFixed(2));
+    return {
+      ad: c.ad,
+      not: c.not || '',
+      legacyBakiye: legacyBakiye,
+      listeBakiye: devirToplam,
+      hareket: islem,
+      hareketAdet: islemAdet,
+      toplamAdet: adet,
+      guncelBakiye: guncel,
+      sonTarih: h ? h.sonTarih : '',
+      sonIslem: h ? h.sonIslem : ''
+    };
+  }
   function cariBakiyeBilgi(bakiye) {
     var n = Number(bakiye) || 0;
     if (n > 0.005) return { metin: paraFormat(n) + ' Borç', cls: 'borc' };
     if (n < -0.005) return { metin: paraFormat(Math.abs(n)) + ' Alacak', cls: 'alacak' };
     return { metin: '0,00', cls: '' };
+  }
+  function cariDeltaMetin(delta) {
+    var d = Number(delta) || 0;
+    if (Math.abs(d) < 0.005) return '0,00';
+    return (d > 0 ? '+' : '-') + paraFormat(Math.abs(d));
   }
   function kasaAd(id) {
     var k = data.kasalar.find(function (x) { return x.id === id; });
@@ -1421,8 +1652,8 @@ import './client-bridge.ts';
   function nakitEtkisi(k) {
     if (k.tur === 'bakiye') return 0;
     var t = Number(k.tutar) || 0;
-    if (k.ad === 'Nakit Tahsilat' || k.ad === 'Bankadan Çekilen' || k.ad === 'Kart Nakit Çekim' || k.ad === 'Kasa Transferi (Gelen)') return t;
-    if (k.ad === 'Nakit Ödeme' || k.ad === 'Nakit Gider' || k.ad === 'Bankaya Yatan' || k.ad === 'Kart Nakit Yatırma' || k.ad === 'Kasa Transferi (Giden)') return -t;
+    if (k.ad === 'Nakit Tahsilat' || k.ad === 'Bankadan Çekilen' || k.ad === 'Kart Nakit Çekim' || k.ad === 'Kasa Transferi (Gelen)' || k.ad === 'Kasa Fazlası') return t;
+    if (k.ad === 'Nakit Ödeme' || k.ad === 'Nakit Gider' || k.ad === 'Bankaya Yatan' || k.ad === 'Kart Nakit Yatırma' || k.ad === 'Kasa Transferi (Giden)' || k.ad === 'Kasa Eksiği') return -t;
     return 0;
   }
   function kasaNakitBakiye(kasa) {
@@ -1503,7 +1734,7 @@ import './client-bridge.ts';
       if (k.ad === 'Nakit Tahsilat') { nakit += t; nakitList.push(k); }
       if (k.tur === 'odeme') { odeme += t; odemeList.push(k); }
       if (k.tur === 'gider') { gider += t; giderList.push(k); }
-      if (k.ad === 'Visa Tahsilat' || k.ad === 'Mail Order Tahsilat') { visa += t; visaList.push(k); }
+      if (k.ad === 'Visa Tahsilat') { visa += t; visaList.push(k); }
       if (k.ad === 'Çek Tahsilat') { cek += t; cekList.push(k); }
       if (k.ad === 'Senet Tahsilat') { senet += t; senetList.push(k); }
     });
@@ -1511,6 +1742,7 @@ import './client-bridge.ts';
   }
 
   function normalIsaret(k) {
+    if (k.ad === 'Kasa Kapanış') return '•';
     if (k.tur === 'gelir') return '+';
     if (k.tur === 'gider' || k.tur === 'odeme') return '-';
     if (k.tur === 'transfer' || k.tur === 'kredi') return '⇄';
@@ -1571,7 +1803,8 @@ import './client-bridge.ts';
   function cariOneriItemHtml(s) {
     var c = cariBul(s);
     if (!c) return '<span>' + esc(s) + '</span>';
-    var bi = cariBakiyeBilgi(c.bakiye);
+    var cb = cariCanliBilgi(c);
+    var bi = cariBakiyeBilgi(cb.guncelBakiye);
     return '<span style="overflow:hidden; text-overflow:ellipsis;">' + esc(s) + '</span><span class="ac-bakiye-pill ' + bi.cls + '">' + esc(bi.metin) + '</span>';
   }
 
@@ -1641,7 +1874,8 @@ import './client-bridge.ts';
     function meta(k) {
       var s = ters ? tersIsaret(k) : normalIsaret(k);
       var et = 'etiket-gelir', tu = 'tutar-gelir';
-      if (k.tur === 'bakiye' && !ters) { et = 'etiket-bakiye'; tu = 'tutar-bakiye'; }
+      if (k.ad === 'Kasa Kapanış') { et = 'etiket-kapanis-not'; tu = 'tutar-kapanis-not'; }
+      else if (k.tur === 'bakiye' && !ters) { et = 'etiket-bakiye'; tu = 'tutar-bakiye'; }
       else if (k.tur === 'kredi') { et = 'etiket-kredi'; tu = 'tutar-kredi'; }
       else if (k.tur === 'odeme' && !ters) { et = 'etiket-odeme'; tu = 'tutar-odeme'; }
       else if (s === '-') { et = 'etiket-gider'; tu = 'tutar-gider'; }
@@ -1700,7 +1934,7 @@ import './client-bridge.ts';
           '<span class="satir-ipucu" title="İşlem butonlarını açmak için satıra tıklayın">···</span>' +
           '<span class="satir-aksiyon-grup">' +
             '<button type="button" class="islem-btn dekont-btn" data-makbuz="' + k.id + '" title="Makbuz & Yazdır">Makbuz</button>' +
-            (yetkili ? '<button type="button" class="islem-btn duzenle-btn" data-duz="' + k.id + '" title="Düzenle">Düzenle</button>' : '') +
+            (yetkili && k.ad !== 'Kasa Kapanış' ? '<button type="button" class="islem-btn duzenle-btn" data-duz="' + k.id + '" title="Düzenle">Düzenle</button>' : '') +
             (yetkili ? '<button type="button" class="islem-btn sil-btn" data-sil="' + k.id + '" title="Sil">Sil</button>' : '') +
           '</span>' +
         '</td>' +
@@ -1736,7 +1970,7 @@ import './client-bridge.ts';
         '<div style="font-size:13.5px;"><span class="acan-rozet">' + esc(k.olusturanAd) + '</span>' + m.bankaHtml + '<span class="aciklama-metin">' + esc(k.aciklama || '-') + '</span>' + fotoBtnM + '</div>' +
         '<div class="mobil-kart-aksiyon">' +
           '<div><button type="button" class="islem-btn dekont-btn" data-makbuz="' + k.id + '">Makbuz</button>' +
-            (yetkili ? '<button type="button" class="islem-btn duzenle-btn" data-duz="' + k.id + '">Düzenle</button><button type="button" class="islem-btn sil-btn" data-sil="' + k.id + '">Sil</button>' : '') +
+            (yetkili ? (k.ad !== 'Kasa Kapanış' ? '<button type="button" class="islem-btn duzenle-btn" data-duz="' + k.id + '">Düzenle</button>' : '') + '<button type="button" class="islem-btn sil-btn" data-sil="' + k.id + '">Sil</button>' : '') +
           '</div>' +
         '</div>' +
       '</div>';
@@ -1812,12 +2046,19 @@ import './client-bridge.ts';
     if (!list.length) return '';
     var exact = cariBul(val);
     if (exact) {
-      var bi = cariBakiyeBilgi(exact.bakiye);
+      var cb = cariCanliBilgi(exact);
+      var bi = cariBakiyeBilgi(cb.guncelBakiye);
+      var altParts = [];
+      if (Math.abs(cb.listeBakiye) > 0.004) altParts.push('Devir: ' + paraFormat(cb.listeBakiye));
+      if (cb.hareketAdet > 0) altParts.push('İşlem: ' + cariDeltaMetin(cb.hareket) + ' (' + cb.hareketAdet + ')');
+      var altInfo = altParts.length > 1
+        ? '<span style="font-size:11.5px; color:#36506b;">(' + esc(altParts.join(' · ')) + ')</span>'
+        : '';
       return '<div class="cari-bakiye-ipucu">' +
-        '<span><strong>' + esc(exact.ad) + '</strong> · Listedeki Güncel Bakiye:</span>' +
+        '<span><strong>' + esc(exact.ad) + '</strong> · Güncel Bakiye:</span>' +
         '<span class="ac-bakiye-pill ' + bi.cls + '" style="font-size:12.5px;">' + esc(bi.metin) + '</span>' +
+        altInfo +
         (exact.not ? '<span style="font-size:11.5px; color:#47627e;">(' + esc(exact.not) + ')</span>' : '') +
-        (data.yetkiAyar.cariGuncelleme ? '<span style="font-size:11px; color:#54708f; margin-left:auto;">Liste: ' + esc(data.yetkiAyar.cariGuncelleme) + '</span>' : '') +
       '</div>';
     }
     var eslesen = cariKismiAra(val, 4);
@@ -1825,10 +2066,684 @@ import './client-bridge.ts';
     return '<div class="cari-bakiye-ipucu">' +
       '<span style="font-size:12px; color:#36506b; font-weight:600;">Listedeki Eşleşmeler:</span>' +
       eslesen.map(function (c) {
-        var bi = cariBakiyeBilgi(c.bakiye);
+        var cb = cariCanliBilgi(c);
+        var bi = cariBakiyeBilgi(cb.guncelBakiye);
         return '<button type="button" class="cari-oneri-chip" data-cari-sec="' + esc(c.ad) + '">' + esc(c.ad) + ' <span class="ac-bakiye-pill ' + bi.cls + '">' + esc(bi.metin) + '</span></button>';
       }).join('') +
     '</div>';
+  }
+
+  function kkStorageKey(kasaId, tarihIso) {
+    return 'ertukasa_kk_' + String(activeCompanyId || '0') + '_' + String(kasaId || 'ana') + '_' + String(tarihIso || bugunIso());
+  }
+
+  function kkKayitOku(kasaId, tarihIso) {
+    var bos = { sayim: {}, not: '', closedAt: '', closedBy: '', closedSayim: null, closedKasa: null, closedFark: null };
+    try {
+      var raw = localStorage.getItem(kkStorageKey(kasaId, tarihIso));
+      if (!raw) return bos;
+      var p = JSON.parse(raw);
+      if (!p || typeof p !== 'object') return bos;
+      return Object.assign({}, bos, p, { sayim: (p.sayim && typeof p.sayim === 'object') ? p.sayim : {} });
+    } catch (e) {
+      return bos;
+    }
+  }
+
+  function kkKayitYaz(kasaId, tarihIso, obj) {
+    try {
+      localStorage.setItem(kkStorageKey(kasaId, tarihIso), JSON.stringify(obj));
+    } catch (e) {}
+  }
+
+  function kkKupurAdetOku(sayimObj, key) {
+    var raw = sayimObj && sayimObj[key] != null ? String(sayimObj[key]).trim() : '';
+    if (!raw) return 0;
+    var n = parseInt(raw.replace(/[^0-9]/g, ''), 10);
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function kapanisAdTemiz(ad) {
+    return String(ad || '').replace(/\s*\([^)]*\)/g, '').trim();
+  }
+
+  function kapanisVerisiHesapla(ks, tarihIso) {
+    var targetKasa = ks || aktifKasa();
+    var targetTarih = tarihIso || ui.tarih || bugunIso();
+    var st = kkKayitOku(targetKasa.id, targetTarih);
+    var oncekiDevir = 0;
+    var gunGiris = 0;
+    var gunCikis = 0;
+    var hareketler = [];
+    var digerHareketler = [];
+
+    if (targetKasa && targetKasa.id && targetKasa.id !== '__none__') {
+      data.kayitlar.forEach(function (k) {
+        if (k.kasaId !== targetKasa.id || k.teslimEdildi) return;
+        var ne = nakitEtkisi(k);
+        if (ne === 0) {
+          if (k.tarih === targetTarih && k.ad !== 'Kasa Kapanış') digerHareketler.push(k);
+          return;
+        }
+        if (k.tarih < targetTarih) {
+          oncekiDevir += ne;
+        } else if (k.tarih === targetTarih) {
+          if (ne > 0) gunGiris += ne;
+          else gunCikis += Math.abs(ne);
+          hareketler.push(k);
+        }
+      });
+    }
+    hareketler.sort(function (a, b) { return a.id - b.id; });
+    digerHareketler.sort(function (a, b) { return a.id - b.id; });
+
+    var opCatMap = {};
+    OPERATIONS.forEach(function (o) { opCatMap[o.name] = o.cat; });
+    var digerKatSira = ['visa', 'mail_order', 'senet', 'cek', 'cek_senet', 'banka', 'kredi', 'bakiye', 'kasa', 'tahsilat', 'odeme', 'gider', 'kapanis', 'diger'];
+    var digerKatAd = {
+      visa: 'VİSA',
+      mail_order: 'MAİL ORDER',
+      senet: 'SENET',
+      cek: 'ÇEK',
+      cek_senet: 'ÇEK / SENET',
+      banka: 'BANKA İŞLEMLERİ',
+      kredi: 'KREDİ KARTI',
+      bakiye: 'BAKİYE',
+      kasa: 'KASA TRANSFERİ',
+      tahsilat: 'DİĞER TAHSİLATLAR',
+      odeme: 'DİĞER ÖDEMELER',
+      gider: 'DİĞER GİDERLER',
+      kapanis: 'KASA KAPANIŞ',
+      diger: 'DİĞER'
+    };
+    var digerMap = {};
+    digerHareketler.forEach(function (k) {
+      var adL = String(k.ad || '').toLocaleLowerCase('tr');
+      var baseCat = opCatMap[k.ad] || '';
+      var cat = '';
+      if (adL.indexOf('mail order') !== -1 || adL.indexOf('mailorder') !== -1) {
+        cat = 'mail_order';
+      } else if (adL.indexOf('visa') !== -1) {
+        cat = 'visa';
+      } else if (adL.indexOf('çek') !== -1 && adL.indexOf('senet') !== -1) {
+        cat = 'cek_senet';
+      } else if (adL.indexOf('senet') !== -1) {
+        cat = 'senet';
+      } else if (adL.indexOf('çek') !== -1) {
+        cat = 'cek';
+      } else if (baseCat === 'banka' || adL.indexOf('banka') !== -1 || adL.indexOf('havale') !== -1 || adL.indexOf('eft') !== -1 || adL.indexOf('pos') !== -1) {
+        cat = 'banka';
+      } else if (baseCat) {
+        cat = baseCat;
+      } else {
+        if (k.ad === 'Kasa Transferi') cat = 'kasa';
+        else if (k.tur === 'gelir') cat = 'tahsilat';
+        else if (k.tur === 'odeme') cat = 'odeme';
+        else if (k.tur === 'gider') cat = 'gider';
+        else if (k.tur === 'kredi') cat = 'kredi';
+        else if (k.tur === 'bakiye') cat = 'bakiye';
+        else cat = 'diger';
+      }
+      if (!digerMap[cat]) digerMap[cat] = [];
+      digerMap[cat].push(k);
+    });
+    var digerGruplar = [];
+    digerKatSira.forEach(function (cat) {
+      var list = digerMap[cat];
+      if (!list || !list.length) return;
+      var toplam = 0;
+      var rows = list.map(function (k, idx) {
+        var tutar = Number((Number(k.tutar) || 0).toFixed(2));
+        toplam += tutar;
+        var banka = k.hedefBanka ? ((k.banka || '') + ' -> ' + k.hedefBanka) : (k.banka || '-');
+        var rawAcik = String(k.aciklama || '').trim();
+        var temizAcik = (!rawAcik || rawAcik === '-' || rawAcik.toLocaleLowerCase('tr') === String(k.ad || '').trim().toLocaleLowerCase('tr')) ? '-' : rawAcik;
+        return {
+          sira: idx + 1,
+          saat: kayitSaat(k) || '',
+          islemTuru: k.ad || '',
+          banka: banka,
+          aciklama: temizAcik,
+          tutar: tutar,
+          yon: normalIsaret(k),
+          kaydeden: kapanisAdTemiz(k.olusturanAd)
+        };
+      });
+      digerGruplar.push({
+        key: cat,
+        baslik: digerKatAd[cat] || 'DİĞER',
+        toplam: Number(toplam.toFixed(2)),
+        rows: rows
+      });
+    });
+
+    var kasaTutar = Number((oncekiDevir + gunGiris - gunCikis).toFixed(2));
+
+    var sayimToplam = 0;
+    var sayimGirildi = false;
+    var dokum = KASA_KUPURLER.map(function (kp) {
+      var adet = kkKupurAdetOku(st.sayim, kp.key);
+      if (st.sayim && st.sayim[kp.key] !== undefined && String(st.sayim[kp.key]).trim() !== '') {
+        sayimGirildi = true;
+      }
+      var tutar = Number((adet * kp.deger).toFixed(2));
+      sayimToplam += tutar;
+      return { key: kp.key, etiket: kp.etiket, birim: kp.deger, adet: adet, tutar: tutar };
+    });
+    sayimToplam = Number(sayimToplam.toFixed(2));
+    var fark = Number((sayimToplam - kasaTutar).toFixed(2));
+    var durumCls = '';
+    var durumBaslik = '';
+    var durumAlt = '';
+    var durumExcel = '';
+
+    if (!sayimGirildi && Math.abs(kasaTutar) > 0.004) {
+      durumCls = '';
+      durumBaslik = 'Sayım Bekleniyor';
+      durumAlt = 'Aşağıdaki kutucuklara para adetlerini girin';
+      durumExcel = 'Sayım Girilmedi';
+    } else if (Math.abs(fark) < 0.005) {
+      durumCls = 'mutabik';
+      durumBaslik = 'Kasa Mutabık';
+      durumAlt = 'Fark: 0,00';
+      durumExcel = 'Kasa Mutabık';
+    } else if (fark < 0) {
+      durumCls = 'eksik';
+      durumBaslik = 'Kasa Eksiği: ' + paraFormat(Math.abs(fark));
+      durumAlt = 'Sayım sistem tutarından eksik';
+      durumExcel = 'Kasa Eksiği (' + paraFormat(Math.abs(fark)) + ')';
+    } else {
+      durumCls = 'fazla';
+      durumBaslik = 'Kasa Fazlası: ' + paraFormat(fark);
+      durumAlt = 'Sayım sistem tutarından fazla';
+      durumExcel = 'Kasa Fazlası (' + paraFormat(fark) + ')';
+    }
+
+    var kapanisBilgi = '';
+    if (st.closedAt) {
+      kapanisBilgi = 'Kapatıldı: ' + st.closedAt + (st.closedBy ? ' · ' + st.closedBy : '');
+    }
+
+    return {
+      ks: targetKasa, tarih: targetTarih, st: st,
+      oncekiDevir: Number(oncekiDevir.toFixed(2)),
+      gunGiris: Number(gunGiris.toFixed(2)),
+      gunCikis: Number(gunCikis.toFixed(2)),
+      kasaTutar: kasaTutar,
+      sayimToplam: sayimToplam,
+      sayimGirildi: sayimGirildi,
+      fark: fark,
+      durumCls: durumCls,
+      durumBaslik: durumBaslik,
+      durumAlt: durumAlt,
+      durumExcel: durumExcel,
+      dokum: dokum,
+      hareketler: hareketler,
+      digerHareketler: digerHareketler,
+      digerGruplar: digerGruplar,
+      kapanisBilgi: kapanisBilgi
+    };
+  }
+
+  function kasaKapanisPanelHtml(ks) {
+    var v = kapanisVerisiHesapla(ks, ui.tarih || bugunIso());
+    var eksikDisabled = (!v.sayimGirildi || v.fark >= -0.004 || !ks || ks.id === '__none__');
+    var fazlaDisabled = (!v.sayimGirildi || v.fark <= 0.004 || !ks || ks.id === '__none__');
+    var kapatDisabled = (!ks || ks.id === '__none__');
+    var rowsHtml = v.dokum.map(function (d) {
+      var valStr = v.st.sayim && v.st.sayim[d.key] != null ? String(v.st.sayim[d.key]) : '';
+      return '<div class="kk-sayim-satir">' +
+        '<span class="kk-kupur-etiket">' + esc(d.etiket) + '</span>' +
+        '<input type="number" class="kk-kupur-inp" data-kupur="' + esc(d.key) + '" min="0" step="1" inputmode="numeric" placeholder="0" value="' + esc(valStr) + '">' +
+        '<span class="kk-kupur-tutar' + (d.tutar > 0 ? '' : ' sifir') + '" data-kupur-tutar="' + esc(d.key) + '">' + paraFormat(d.tutar) + '</span>' +
+      '</div>';
+    }).join('');
+
+    return '<div class="adim2-kutu tema-kapanis">' +
+      '<div class="adim2-ust">' +
+        '<span class="form-etiket" style="margin:0;">2. Kasa Kapanış &amp; Nakit Para Sayımı (Sadece Nakit)</span>' +
+        '<span class="secili-islem-rozet">' + esc(ks.ad || 'Kasa') + '</span>' +
+      '</div>' +
+      '<div class="kk-ust-kontroller">' +
+        '<input type="date" id="kkTarih" value="' + esc(v.tarih) + '">' +
+        '<input type="text" id="kkNot" placeholder="Kapanış notu (opsiyonel)..." value="' + esc(v.st.not || '') + '">' +
+      '</div>' +
+      (v.kapanisBilgi ? '<div class="kk-kapali-bilgi" id="kkKapaliBilgi">' + esc(v.kapanisBilgi) + '</div>' : '<div class="kk-kapali-bilgi" id="kkKapaliBilgi" style="display:none;"></div>') +
+      '<div class="kk-aksiyon-bar">' +
+        '<button type="button" class="kk-btn eksik" id="kkEksikBtn"' + (eksikDisabled ? ' disabled' : '') + '>Kasa Eksiğini İşle</button>' +
+        '<button type="button" class="kk-btn fazla" id="kkFazlaBtn"' + (fazlaDisabled ? ' disabled' : '') + '>Kasa Fazlasını İşle</button>' +
+        '<button type="button" class="kk-btn kapat" id="kkKapatBtn"' + (kapatDisabled ? ' disabled' : '') + '>Kasayı Kapat</button>' +
+      '</div>' +
+      '<div class="kk-rapor-bar">' +
+        '<span style="font-size:12px; color:#47627e; font-weight:600;">Önceki: ' + paraFormat(v.oncekiDevir) + ' · Giriş: +' + paraFormat(v.gunGiris) + ' · Çıkış: -' + paraFormat(v.gunCikis) + '</span>' +
+        '<div class="kk-rapor-bar-sag">' +
+          '<button type="button" class="aksiyon-btn" id="kkSifirlaBtn" style="padding:5px 10px; font-size:12px;">Sayımı Sıfırla</button>' +
+          '<button type="button" class="aksiyon-btn excel-btn" id="kkExcelBtn" style="padding:5px 10px; font-size:12px;">Excel İndir</button>' +
+          '<button type="button" class="aksiyon-btn koyu" id="kkPrintBtn" style="padding:5px 10px; font-size:12px;">A4 / PDF Yazdır</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="kk-ozet-satir">' +
+        '<div class="kk-ozet-kutu"><span>Sayım Toplamı</span><strong id="kkSayimToplam">' + paraFormat(v.sayimToplam) + '</strong><div class="kk-ozet-alt">Fiziksel sayılan nakit</div></div>' +
+        '<div class="kk-ozet-kutu"><span>Kasa Tutarı (Sistem)</span><strong id="kkKasaTutar">' + paraFormat(v.kasaTutar) + '</strong><div class="kk-ozet-alt">' + tarihTr(v.tarih) + ' · ' + esc(ks.ad || '') + '</div></div>' +
+        '<div class="kk-ozet-kutu ' + v.durumCls + '" id="kkDurumKutu"><span>Durum / Fark</span><strong id="kkDurumText">' + esc(v.durumBaslik) + '</strong><div class="kk-ozet-alt" id="kkDurumAlt">' + esc(v.durumAlt) + '</div></div>' +
+      '</div>' +
+      '<div class="kk-sayim-baslik">Nakit Para Sayımı (Adet Girin)</div>' +
+      '<div class="kk-sayim-grid">' + rowsHtml + '</div>' +
+    '</div>';
+  }
+
+  function kapanisExcelIndir(ks, tarihIso) {
+    var v = kapanisVerisiHesapla(ks, tarihIso);
+    var nowStr = new Date().toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    var kul = aktifKul();
+    function kapanisNakitAciklama(k) {
+      var parcalar = [];
+      if (k.ad === 'Kasa Transferi (Giden)' && k.hedefKasa) parcalar.push(kasaAd(k.kasaId) + ' -> ' + kasaAd(k.hedefKasa));
+      else if (k.ad === 'Kasa Transferi (Gelen)' && k.kaynakKasa) parcalar.push(kasaAd(k.kaynakKasa) + ' -> ' + kasaAd(k.kasaId));
+      else if (k.banka && k.hedefBanka) parcalar.push(k.banka + ' -> ' + k.hedefBanka);
+      else if (k.banka) parcalar.push(k.banka);
+      var raw = String(k.aciklama || '').trim();
+      if (raw && raw !== '-' && raw.toLocaleLowerCase('tr') !== String(k.ad || '').trim().toLocaleLowerCase('tr')) {
+        parcalar.push(raw);
+      }
+      return parcalar.length ? parcalar.join(' · ') : '-';
+    }
+    var hareketRows = v.hareketler.map(function (k, idx) {
+      var ne = nakitEtkisi(k);
+      var t = Number((Math.abs(ne)).toFixed(2));
+      return {
+        sira: idx + 1,
+        saat: kayitSaat(k) || '',
+        islemTuru: k.ad || '',
+        aciklama: kapanisNakitAciklama(k),
+        giris: ne > 0 ? t : null,
+        cikis: ne < 0 ? t : null,
+        kaydeden: kapanisAdTemiz(k.olusturanAd)
+      };
+    });
+    var safeFirma = (data.firmaAd || 'ErtuKasa').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28) || 'ErtuKasa';
+    var safeKasa = (v.ks.ad || 'Kasa').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'Kasa';
+    var fileName = safeFirma + '_KasaKapanis_' + safeKasa + '_' + v.tarih + '.xlsx';
+
+    if (window.ErtuCloud && typeof window.ErtuCloud.exportExcelKapanis === 'function') {
+      try {
+        window.ErtuCloud.exportExcelKapanis({
+          fileName: fileName,
+          firmaAd: data.firmaAd || 'ErtuKasa',
+          kasaAd: v.ks.ad || 'Kasa',
+          tarihEtiket: tarihTr(v.tarih),
+          olusturmaZamani: nowStr,
+          sorumluAd: kul ? kapanisAdTemiz(kul.ad) : '',
+          durumEtiket: v.durumExcel,
+          not: v.st.not || '',
+          oncekiDevir: v.oncekiDevir,
+          gunGiris: v.gunGiris,
+          gunCikis: v.gunCikis,
+          kasaTutar: v.kasaTutar,
+          sayimToplam: v.sayimToplam,
+          fark: v.fark,
+          kapanisBilgi: v.kapanisBilgi,
+          hareketRows: hareketRows,
+          digerGruplar: v.digerGruplar.map(function (g) {
+            return {
+              baslik: g.baslik,
+              toplam: g.toplam,
+              rows: g.rows
+            };
+          }),
+          paraDokumRows: v.dokum.filter(function (d) { return d.adet > 0 && d.tutar > 0; }).map(function (d) {
+            return { etiket: d.etiket, birim: d.birim, adet: d.adet, tutar: d.tutar };
+          })
+        });
+        toast('Kasa kapanış raporu Excel (.xlsx) olarak indirildi.');
+        return;
+      } catch (e) {}
+    }
+
+    var dokumDoluCsv = v.dokum.filter(function (d) { return d.adet > 0 && d.tutar > 0; });
+    var csvRows = [
+      ['Kasa Kapanış Raporu', v.ks.ad || '', tarihTr(v.tarih)],
+      ['Önceki Devir', 'Gün İçi Giriş', 'Gün İçi Çıkış', 'Kasa Tutarı', 'Sayım Toplamı', 'Fark', 'Durum'],
+      [v.oncekiDevir.toFixed(2).replace('.', ','), v.gunGiris.toFixed(2).replace('.', ','), v.gunCikis.toFixed(2).replace('.', ','), v.kasaTutar.toFixed(2).replace('.', ','), v.sayimToplam.toFixed(2).replace('.', ','), v.fark.toFixed(2).replace('.', ','), v.durumExcel],
+      [],
+      ['Saat', 'İşlem Türü', 'Açıklama', 'Giriş', 'Çıkış', 'Kaydeden']
+    ].concat(hareketRows.map(function (r) {
+      return [r.saat, r.islemTuru, r.aciklama, r.giris != null ? r.giris.toFixed(2).replace('.', ',') : '', r.cikis != null ? r.cikis.toFixed(2).replace('.', ',') : '', r.kaydeden];
+    })).concat([
+      [],
+      ['NAKİT PARA DÖKÜMÜ'],
+      ['Para Birimi', 'Adet', 'Tutar']
+    ]).concat(dokumDoluCsv.length ? dokumDoluCsv.map(function (d) {
+      return [d.etiket, d.adet, d.tutar.toFixed(2).replace('.', ',')];
+    }) : [['Girilen para dökümü yok', '', '']]).concat([
+      ['TOPLAM SAYIM', '', v.sayimToplam.toFixed(2).replace('.', ',')]
+    ]);
+    if (v.digerGruplar.length) {
+      csvRows.push([]);
+      csvRows.push(['DİĞER İŞLEMLER (NAKİT DIŞI — GRUP BAZLI)']);
+      v.digerGruplar.forEach(function (g) {
+        csvRows.push([g.baslik + ' (' + g.rows.length + ' işlem)', '', '', '', g.toplam.toFixed(2).replace('.', ','), '']);
+        csvRows.push(['Saat', 'İşlem Türü', 'Banka / Açıklama', 'Yön', 'Tutar', 'Kaydeden']);
+        g.rows.forEach(function (dr) {
+          var desc = dr.banka && dr.banka !== '-'
+            ? (dr.aciklama && dr.aciklama !== '-' ? (dr.banka + ' · ' + dr.aciklama) : dr.banka)
+            : (dr.aciklama || '-');
+          csvRows.push([dr.saat, dr.islemTuru, desc, dr.yon, dr.tutar.toFixed(2).replace('.', ','), dr.kaydeden]);
+        });
+      });
+    }
+    var csv = '\uFEFF' + csvRows.map(function (row) {
+      return row.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(';');
+    }).join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    a.download = fileName.replace(/\.xlsx$/i, '.csv');
+    a.click();
+    toast('Kasa kapanış raporu CSV olarak indirildi.');
+  }
+
+  function kapanisA4YazdirAc(ks, tarihIso) {
+    var v = kapanisVerisiHesapla(ks, tarihIso);
+    var nowStr = new Date().toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    var kul = aktifKul();
+    function kapanisNakitAciklamaA4(k) {
+      var parcalar = [];
+      if (k.ad === 'Kasa Transferi (Giden)' && k.hedefKasa) parcalar.push(kasaAd(k.kasaId) + ' -> ' + kasaAd(k.hedefKasa));
+      else if (k.ad === 'Kasa Transferi (Gelen)' && k.kaynakKasa) parcalar.push(kasaAd(k.kaynakKasa) + ' -> ' + kasaAd(k.kasaId));
+      else if (k.banka && k.hedefBanka) parcalar.push(k.banka + ' -> ' + k.hedefBanka);
+      else if (k.banka) parcalar.push(k.banka);
+      var raw = String(k.aciklama || '').trim();
+      if (raw && raw !== '-' && raw.toLocaleLowerCase('tr') !== String(k.ad || '').trim().toLocaleLowerCase('tr')) {
+        parcalar.push(raw);
+      }
+      return parcalar.length ? parcalar.join(' · ') : '-';
+    }
+
+    var hareketHtml = v.hareketler.length ? v.hareketler.map(function (k, idx) {
+      var ne = nakitEtkisi(k);
+      var t = Math.abs(ne);
+      var saat = kayitSaat(k);
+      var aciklamaTxt = kapanisNakitAciklamaA4(k);
+      return '<tr>' +
+        '<td class="ort">' + (idx + 1) + '</td>' +
+        '<td>' + esc(saat || '-') + '</td>' +
+        '<td title="' + esc(k.ad || '') + '">' + esc(k.ad || '') + '</td>' +
+        '<td title="' + esc(aciklamaTxt) + '">' + esc(aciklamaTxt) + '</td>' +
+        '<td class="sag" style="color:' + (ne > 0 ? '#0f5132' : '#94a3b8') + ';">' + (ne > 0 ? paraFormat(t) : '-') + '</td>' +
+        '<td class="sag" style="color:' + (ne < 0 ? '#842029' : '#94a3b8') + ';">' + (ne < 0 ? paraFormat(t) : '-') + '</td>' +
+        '<td title="' + esc(kapanisAdTemiz(k.olusturanAd)) + '">' + esc(kapanisAdTemiz(k.olusturanAd)) + '</td>' +
+      '</tr>';
+    }).join('') : '<tr><td colspan="7" class="ort" style="padding:8px; color:#64748b;">Bu tarihte nakit hareketi bulunmuyor.</td></tr>';
+
+    var digerGruplarHtml = v.digerGruplar.length ? (
+      '<div class="a4-bolum-baslik"><span>Diğer İşlemler (Nakit Dışı — Grup Bazlı)</span><span>' + v.digerHareketler.length + ' işlem</span></div>' +
+      v.digerGruplar.map(function (g) {
+        var rowsHtml = g.rows.map(function (dr) {
+          var desc = dr.banka && dr.banka !== '-'
+            ? (dr.aciklama && dr.aciklama !== '-' ? (dr.banka + ' · ' + dr.aciklama) : dr.banka)
+            : (dr.aciklama || '-');
+          var yonRenk = dr.yon === '+' ? '#0f5132' : (dr.yon === '-' ? '#842029' : '#1e3a8a');
+          return '<tr>' +
+            '<td class="ort">' + dr.sira + '</td>' +
+            '<td>' + esc(dr.saat || '-') + '</td>' +
+            '<td title="' + esc(dr.islemTuru) + '">' + esc(dr.islemTuru) + '</td>' +
+            '<td title="' + esc(desc) + '">' + esc(desc) + '</td>' +
+            '<td class="ort" style="font-weight:700; color:' + yonRenk + ';">' + esc(dr.yon) + '</td>' +
+            '<td class="sag" style="color:' + yonRenk + ';">' + paraFormat(dr.tutar) + '</td>' +
+            '<td title="' + esc(dr.kaydeden) + '">' + esc(dr.kaydeden) + '</td>' +
+          '</tr>';
+        }).join('');
+        return '<div class="a4-diger-grup">' +
+          '<div class="a4-diger-grup-baslik"><span>' + esc(g.baslik) + ' (' + g.rows.length + ' işlem)</span><span>Toplam: ' + paraFormat(g.toplam) + '</span></div>' +
+          '<table class="a4-rapor-tablo a4-tek-satir">' +
+            '<colgroup><col style="width:4%;"><col style="width:6.5%;"><col style="width:15.5%;"><col style="width:47%;"><col style="width:4.5%;"><col style="width:12.5%;"><col style="width:10%;"></colgroup>' +
+            '<thead><tr><th class="ort">#</th><th>Saat</th><th>İşlem Türü</th><th>Banka / Açıklama</th><th class="ort">Yön</th><th class="sag">Tutar</th><th>Kaydeden</th></tr></thead>' +
+            '<tbody>' + rowsHtml + '</tbody>' +
+          '</table>' +
+        '</div>';
+      }).join('')
+    ) : '';
+
+    var dokumDolu = v.dokum.filter(function (d) { return d.adet > 0 && d.tutar > 0; });
+    var dokumSatirHtml = dokumDolu.length
+      ? dokumDolu.map(function (d) {
+          return '<span class="a4-dokum-chip">' + esc(d.etiket) + ' × ' + d.adet + ' = ' + paraFormat(d.tutar) + '</span>';
+        }).join('')
+      : '<span class="a4-dokum-chip" style="color:#64748b;">Girilen para dökümü yok.</span>';
+
+    showModal(
+      '<div class="a4-mini-aksiyon no-print">' +
+        '<button type="button" class="aksiyon-btn koyu" id="kkModalYazdirBtn">Yazdır / PDF</button>' +
+        '<button type="button" class="kapat-btn" id="mKapat">Kapat</button>' +
+      '</div>' +
+      '<div class="a4-rapor-onizleme-sarmal">' +
+        '<div class="a4-rapor-kagidi">' +
+          '<div class="a4-rapor-ust">' +
+            '<div>' +
+              '<div class="a4-rapor-firma">' + esc(data.firmaAd || 'ErtuKasa') + '</div>' +
+              '<div class="a4-rapor-baslik">Kasa Kapanış Raporu</div>' +
+            '</div>' +
+            '<div class="a4-rapor-meta">' +
+              '<div><strong>Kasa:</strong> ' + esc(v.ks.ad || '') + '</div>' +
+              '<div><strong>Tarih:</strong> ' + tarihTr(v.tarih) + '</div>' +
+              '<div><strong>Rapor Tarihi:</strong> ' + esc(nowStr) + '</div>' +
+              '<div><strong>Sorumlu:</strong> ' + esc(kul ? kapanisAdTemiz(kul.ad) : '') + '</div>' +
+            '</div>' +
+          '</div>' +
+          (v.st.not ? '<div class="a4-rapor-filtre-not"><strong>Kapanış Notu:</strong> ' + esc(v.st.not) + '</div>' : '') +
+          '<div class="a4-kapanis-ozet-grid">' +
+            '<div class="a4-kapanis-ozet-kutu"><span>Önceki<br>Devir</span><strong>' + paraFormat(v.oncekiDevir) + '</strong></div>' +
+            '<div class="a4-kapanis-ozet-kutu"><span>Gün İçi<br>Giriş (+)</span><strong>' + paraFormat(v.gunGiris) + '</strong></div>' +
+            '<div class="a4-kapanis-ozet-kutu"><span>Gün İçi<br>Çıkış (-)</span><strong>' + paraFormat(v.gunCikis) + '</strong></div>' +
+            '<div class="a4-kapanis-ozet-kutu"><span>Nakit Döküm<br>Tutarı</span><strong>' + paraFormat(v.sayimToplam) + '</strong></div>' +
+            '<div class="a4-kapanis-ozet-kutu net"><span>Kasa Tutarı<br>(Sistem)</span><strong>' + paraFormat(v.kasaTutar) + '</strong></div>' +
+            '<div class="a4-kapanis-ozet-kutu net"><span>Durum</span><strong>' + esc(v.durumExcel) + '</strong></div>' +
+          '</div>' +
+          '<div class="a4-bolum-baslik"><span>Kasa Nakit Hareketleri</span><span>' + v.hareketler.length + ' işlem</span></div>' +
+          '<table class="a4-rapor-tablo a4-tek-satir">' +
+            '<colgroup><col style="width:4%;"><col style="width:6.5%;"><col style="width:15%;"><col style="width:43.5%;"><col style="width:10.5%;"><col style="width:10.5%;"><col style="width:10%;"></colgroup>' +
+            '<thead><tr>' +
+              '<th class="ort">#</th><th>Saat</th><th>İşlem Türü</th><th>Açıklama</th><th class="sag">Giriş (+)</th><th class="sag">Çıkış (-)</th><th>Kaydeden</th>' +
+            '</tr></thead>' +
+            '<tbody>' +
+              hareketHtml +
+              '<tr class="a4-toplam-satir">' +
+                '<td colspan="4" class="sag">GÜNÜN NAKİT TOPLAMI (' + v.hareketler.length + ' işlem)</td>' +
+                '<td class="sag">' + paraFormat(v.gunGiris) + '</td>' +
+                '<td class="sag">' + paraFormat(v.gunCikis) + '</td>' +
+                '<td></td>' +
+              '</tr>' +
+            '</tbody>' +
+          '</table>' +
+          '<div class="a4-para-dokum-kutu">' +
+            '<div class="a4-para-dokum-baslik">Nakit Para Dökümü</div>' +
+            '<div class="a4-dokum-satir">' + dokumSatirHtml + '</div>' +
+            '<div class="a4-dokum-ozet">' +
+              '<span>Sayım Toplamı: ' + paraFormat(v.sayimToplam) + '</span>' +
+              '<span>Kasa Tutarı: ' + paraFormat(v.kasaTutar) + '</span>' +
+              '<span>Fark: ' + paraFormat(v.fark) + '</span>' +
+              '<span>Durum: ' + esc(v.durumExcel) + '</span>' +
+            '</div>' +
+          '</div>' +
+          digerGruplarHtml +
+          '<div class="a4-rapor-alt">' +
+            '<div class="a4-rapor-bilgi-not">ErtuKasa · ' + esc(data.firmaAd || '') + ' · ' + esc(nowStr) + '</div>' +
+            '<div style="display:flex; gap:24px;">' +
+              '<div class="a4-imza-kutu"><div class="a4-imza-cizgi"></div><div>Sayımı Yapan</div></div>' +
+              '<div class="a4-imza-kutu"><div class="a4-imza-cizgi"></div><div>Teslim Alan / Onay</div></div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>',
+      false
+    );
+
+    document.body.classList.remove('yazdir-80mm', 'yazdir-58mm', 'yazdir-a4', 'makbuz-acik');
+    document.body.classList.add('yazdir-rapor-a4');
+    setPrintPageRule('@page { size: A4 portrait; margin: 10mm; }');
+
+    document.getElementById('mKapat').onclick = closeModal;
+    document.getElementById('kkModalYazdirBtn').onclick = function () {
+      document.body.classList.remove('yazdir-80mm', 'yazdir-58mm', 'yazdir-a4', 'makbuz-acik');
+      document.body.classList.add('yazdir-rapor-a4');
+      setPrintPageRule('@page { size: A4 portrait; margin: 10mm; }');
+      window.print();
+    };
+  }
+
+  function bindKasaKapanisEvents() {
+    var panel = document.getElementById('kasaKapanisPanel');
+    if (!panel) return;
+    var ks = aktifKasa();
+
+    function guncelleCanli() {
+      var v = kapanisVerisiHesapla(ks, ui.tarih || bugunIso());
+      v.dokum.forEach(function (d) {
+        var el = panel.querySelector('[data-kupur-tutar="' + d.key + '"]');
+        if (!el) return;
+        el.textContent = paraFormat(d.tutar);
+        el.className = 'kk-kupur-tutar' + (d.tutar > 0 ? '' : ' sifir');
+      });
+      var topEl = document.getElementById('kkSayimToplam');
+      if (topEl) topEl.textContent = paraFormat(v.sayimToplam);
+      var ktEl = document.getElementById('kkKasaTutar');
+      if (ktEl) ktEl.textContent = paraFormat(v.kasaTutar);
+      var dkEl = document.getElementById('kkDurumKutu');
+      if (dkEl) dkEl.className = 'kk-ozet-kutu ' + v.durumCls;
+      var dtEl = document.getElementById('kkDurumText');
+      if (dtEl) dtEl.textContent = v.durumBaslik;
+      var daEl = document.getElementById('kkDurumAlt');
+      if (daEl) daEl.textContent = v.durumAlt;
+
+      var eksikBtn = document.getElementById('kkEksikBtn');
+      if (eksikBtn) eksikBtn.disabled = (!v.sayimGirildi || v.fark >= -0.004 || !ks || ks.id === '__none__');
+      var fazlaBtn = document.getElementById('kkFazlaBtn');
+      if (fazlaBtn) fazlaBtn.disabled = (!v.sayimGirildi || v.fark <= 0.004 || !ks || ks.id === '__none__');
+    }
+
+    var kkTarih = document.getElementById('kkTarih');
+    if (kkTarih) kkTarih.onchange = function () {
+      ui.tarih = kkTarih.value || bugunIso();
+      render();
+    };
+    var kkNot = document.getElementById('kkNot');
+    if (kkNot) kkNot.oninput = function () {
+      var st = kkKayitOku(ks.id, ui.tarih || bugunIso());
+      st.not = kkNot.value;
+      kkKayitYaz(ks.id, ui.tarih || bugunIso(), st);
+    };
+
+    panel.querySelectorAll('[data-kupur]').forEach(function (inp) {
+      inp.oninput = function () {
+        var key = inp.getAttribute('data-kupur');
+        var clean = String(inp.value || '').replace(/[^0-9]/g, '');
+        if (clean !== inp.value && inp.value !== '') inp.value = clean;
+        var st = kkKayitOku(ks.id, ui.tarih || bugunIso());
+        st.sayim = st.sayim || {};
+        st.sayim[key] = clean;
+        kkKayitYaz(ks.id, ui.tarih || bugunIso(), st);
+        guncelleCanli();
+      };
+    });
+
+    function farkIsle(eksikMi) {
+      var v = kapanisVerisiHesapla(ks, ui.tarih || bugunIso());
+      var tutar = Number(Math.abs(v.fark).toFixed(2));
+      if (!v.sayimGirildi || tutar < 0.01) { toast('İşlenecek fark bulunmuyor.'); return; }
+      if (eksikMi && v.fark >= 0) return;
+      if (!eksikMi && v.fark <= 0) return;
+      var ad = eksikMi ? 'Kasa Eksiği' : 'Kasa Fazlası';
+      var mesaj = tarihTr(v.tarih) + ' · ' + ks.ad + ' için ' + paraFormat(tutar) + ' tutarında nakit "' + ad + '" kaydı eklensin mi? (Sayım: ' + paraFormat(v.sayimToplam) + ' / Sistem: ' + paraFormat(v.kasaTutar) + ')';
+      showConfirm(ad + ' İşle', mesaj, ad + ' Kaydet', function () {
+        var kul = aktifKul();
+        var notTxt = (v.st.not || '').trim();
+        var aciklama = (notTxt ? notTxt + ' · ' : '') + 'Nakit sayım farkı (Sayım: ' + paraFormat(v.sayimToplam) + ' / Sistem: ' + paraFormat(v.kasaTutar) + ')';
+        data.kayitlar.unshift({
+          id: Date.now(),
+          kasaId: ks.id,
+          tarih: v.tarih,
+          tur: eksikMi ? 'gider' : 'gelir',
+          ad: ad,
+          banka: '',
+          aciklama: aciklama,
+          tutar: tutar,
+          fotolar: [],
+          kutular: { s: false, m: false, k: false },
+          olusturanId: kul.id,
+          olusturanAd: kul.ad
+        });
+        save();
+        render();
+        toast(ad + ' (' + paraFormat(tutar) + ') işlendi. Kasa Mutabık.');
+      });
+    }
+
+    var eksikBtn = document.getElementById('kkEksikBtn');
+    if (eksikBtn) eksikBtn.onclick = function () { farkIsle(true); };
+    var fazlaBtn = document.getElementById('kkFazlaBtn');
+    if (fazlaBtn) fazlaBtn.onclick = function () { farkIsle(false); };
+
+    var kapatBtn = document.getElementById('kkKapatBtn');
+    if (kapatBtn) kapatBtn.onclick = function () {
+      var v = kapanisVerisiHesapla(ks, ui.tarih || bugunIso());
+      var uyari = (!v.sayimGirildi && Math.abs(v.kasaTutar) > 0.004)
+        ? 'Henüz nakit para sayımı girmediniz. Yine de kasayı kapatmak istiyor musunuz?'
+        : (Math.abs(v.fark) >= 0.005
+            ? 'Kasada ' + paraFormat(Math.abs(v.fark)) + ' ' + (v.fark < 0 ? 'eksik' : 'fazla') + ' görünüyor. Farkı işlemeden kapatmak istiyor musunuz?'
+            : tarihTr(v.tarih) + ' · ' + ks.ad + ' kasa mutabık (' + paraFormat(v.sayimToplam) + '). Kasa kapatılsın ve rapor açılsın mı?');
+      showConfirm('Kasayı Kapat', uyari, 'Kasayı Kapat', function () {
+        var kul = aktifKul();
+        var st = kkKayitOku(ks.id, v.tarih);
+        st.closedAt = new Date().toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        st.closedBy = kul ? kul.ad : '';
+        st.closedSayim = v.sayimToplam;
+        st.closedKasa = v.kasaTutar;
+        st.closedFark = v.fark;
+        kkKayitYaz(ks.id, v.tarih, st);
+        var dokumOzetParca = v.dokum.filter(function (d) { return d.adet > 0 && d.tutar > 0; }).map(function (d) {
+          return d.etiket + '×' + d.adet;
+        }).join(', ');
+        var notParca = (st.not || '').trim();
+        var kapanisAcikParcalar = [
+          v.durumExcel,
+          'Sayım: ' + paraFormat(v.sayimToplam) + ' / Sistem: ' + paraFormat(v.kasaTutar)
+        ];
+        if (dokumOzetParca) kapanisAcikParcalar.push('Döküm: ' + dokumOzetParca);
+        if (notParca) kapanisAcikParcalar.push('Not: ' + notParca);
+        data.kayitlar.unshift({
+          id: Date.now(),
+          kasaId: ks.id,
+          tarih: v.tarih,
+          tur: 'transfer',
+          ad: 'Kasa Kapanış',
+          banka: '',
+          aciklama: kapanisAcikParcalar.join(' · '),
+          tutar: Number(v.sayimToplam.toFixed(2)),
+          fotolar: [],
+          kutular: { s: false, m: false, k: false },
+          olusturanId: kul.id,
+          olusturanAd: kul.ad
+        });
+        save();
+        render();
+        toast(ks.ad + ' kapatıldı ve Kayıtlar\'a not düşüldü (' + tarihTr(v.tarih) + ').');
+        kapanisA4YazdirAc(ks, v.tarih);
+      });
+    };
+
+    var sifirlaBtn = document.getElementById('kkSifirlaBtn');
+    if (sifirlaBtn) sifirlaBtn.onclick = function () {
+      var st = kkKayitOku(ks.id, ui.tarih || bugunIso());
+      st.sayim = {};
+      kkKayitYaz(ks.id, ui.tarih || bugunIso(), st);
+      panel.querySelectorAll('[data-kupur]').forEach(function (inp) { inp.value = ''; });
+      guncelleCanli();
+      toast('Para sayımı sıfırlandı.');
+    };
+    var excelBtn = document.getElementById('kkExcelBtn');
+    if (excelBtn) excelBtn.onclick = function () { kapanisExcelIndir(ks, ui.tarih || bugunIso()); };
+    var printBtn = document.getElementById('kkPrintBtn');
+    if (printBtn) printBtn.onclick = function () { kapanisA4YazdirAc(ks, ui.tarih || bugunIso()); };
   }
 
   function renderIslem() {
@@ -1953,41 +2868,51 @@ import './client-bridge.ts';
         : '';
       var cariBilgiHtml = '<div id="fCariBakiyeBilgi">' + cariIpucuHtml(ui.aciklama) + '</div>';
 
-      formHtml =
-        '<form id="islemForm" autocomplete="off" class="form-kutu' + (ui.duzId ? ' duzenleme-modu' : '') + '">' +
-          duzBanner + yetkiYokUyari +
-          '<div class="form-etiket">1. İşlem Türünü Seçin</div>' +
-          '<div class="islem-gruplari-grid">' + catHtml + '</div>' +
-          '<div class="kalem-butonlari">' + subHtml + '</div>' +
-          '<div class="adim2-kutu tema-' + curOp.cat + '">' +
-            '<div class="adim2-ust">' +
-              '<span class="form-etiket" style="margin:0;">' + (duzeltMod ? '2. Tarih, Banka ve Güncel Banka Bakiyesini Girin' : '2. Tarih, Banka, Açıklama ve Tutar Girin') + '</span>' +
-              '<span class="secili-islem-rozet">' + esc(curOp.name) + '</span>' +
+      formHtml = (ui.kat === 'kapanis' && !ui.duzId)
+        ? (
+          '<div class="form-kutu">' +
+            yetkiYokUyari +
+            '<div class="form-etiket">1. İşlem Türünü Seçin</div>' +
+            '<div class="islem-gruplari-grid">' + catHtml + '</div>' +
+            '<div id="kasaKapanisPanel">' + kasaKapanisPanelHtml(ks) + '</div>' +
+          '</div>'
+        )
+        : (
+          '<form id="islemForm" autocomplete="off" class="form-kutu' + (ui.duzId ? ' duzenleme-modu' : '') + '">' +
+            duzBanner + yetkiYokUyari +
+            '<div class="form-etiket">1. İşlem Türünü Seçin</div>' +
+            '<div class="islem-gruplari-grid">' + catHtml + '</div>' +
+            '<div class="kalem-butonlari">' + subHtml + '</div>' +
+            '<div class="adim2-kutu tema-' + curOp.cat + '">' +
+              '<div class="adim2-ust">' +
+                '<span class="form-etiket" style="margin:0;">' + (duzeltMod ? '2. Tarih, Banka ve Güncel Banka Bakiyesini Girin' : '2. Tarih, Banka, Açıklama ve Tutar Girin') + '</span>' +
+                '<span class="secili-islem-rozet">' + esc(curOp.name) + '</span>' +
+              '</div>' +
+              kasaSabitUyari + transferKuralUyari + krediEtkiUyari +
+              '<div class="giris-satiri">' +
+                '<div class="tarih-banka-grup">' +
+                  '<input type="date" id="fTarih" value="' + esc(ui.tarih) + '">' +
+                  hesapHtml +
+                '</div>' +
+                '<div class="ac-wrap"><input type="text" id="fAciklama" value="' + esc(ui.aciklama) + '" autocomplete="off" placeholder="' + (duzeltMod ? 'İsim / Banka notu (opsiyonel)...' : 'İsim / Cari (min 3 harf)...') + '"><ul id="fAciklamaAc" class="ac-list" style="display:none;"></ul></div>' +
+                '<input type="text" id="fAciklamaNot" class="aciklama-not-inp" value="' + esc(ui.aciklamaNot || '') + '" autocomplete="off" placeholder="' + (duzeltMod ? 'Ek açıklama (opsiyonel)...' : 'Açıklama / Not (opsiyonel)...') + '">' +
+                '<input type="text" id="fTutar" style="width:' + (duzeltMod ? '175px' : '135px') + '; font-weight:bold; text-align:right;" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="' + esc(ui.tutar) + '" placeholder="' + (duzeltMod ? 'Güncel Bakiye' : 'Tutar') + '">' +
+                '<div class="satir-ici-makbuz">' +
+                  '<label class="foto-sec-btn" title="Kamera">' + (ui.fotolar.length ? ('Kamera (' + ui.fotolar.length + '/10)') : 'Kamera') + '<input type="file" id="fCamInp" accept="image/*" capture="environment" style="display:none;"></label>' +
+                  '<label class="foto-sec-btn yesil" title="Dekont Seç">Dekont<input type="file" id="fGalInp" accept="image/*" multiple style="display:none;"></label>' +
+                '</div>' +
+                '<div class="form-aksiyon-grup">' +
+                  '<button type="submit" class="kaydet-btn">' + (ui.duzId ? 'GÜNCELLE' : 'KAYDET') + '</button>' +
+                  '<button type="button" class="kaydet-yazdir-btn" id="kaydetYazdirBtn" title="Kaydet ve Yazdır">Yazdır</button>' +
+                '</div>' +
+              '</div>' +
+              fotoOnizlemeHtml +
+              cariBilgiHtml +
+              (duzeltMod ? '<div id="bakiyeDuzeltPanel" class="bakiye-duzelt-panel">' + bakiyeDuzeltPanelHtml() + '</div>' : '') +
+              (ui.hata ? '<div style="margin-top:8px; font-size:12.5px; font-weight:600; color:#b92b27;">' + esc(ui.hata) + '</div>' : '') +
             '</div>' +
-            kasaSabitUyari + transferKuralUyari + krediEtkiUyari +
-            '<div class="giris-satiri">' +
-              '<div class="tarih-banka-grup">' +
-                '<input type="date" id="fTarih" value="' + esc(ui.tarih) + '">' +
-                hesapHtml +
-              '</div>' +
-              '<div class="ac-wrap"><input type="text" id="fAciklama" value="' + esc(ui.aciklama) + '" autocomplete="off" placeholder="' + (duzeltMod ? 'İsim / Banka notu (opsiyonel)...' : 'İsim / Cari (min 3 harf)...') + '"><ul id="fAciklamaAc" class="ac-list" style="display:none;"></ul></div>' +
-              '<input type="text" id="fAciklamaNot" class="aciklama-not-inp" value="' + esc(ui.aciklamaNot || '') + '" autocomplete="off" placeholder="' + (duzeltMod ? 'Ek açıklama (opsiyonel)...' : 'Açıklama / Not (opsiyonel)...') + '">' +
-              '<input type="text" id="fTutar" style="width:' + (duzeltMod ? '175px' : '135px') + '; font-weight:bold; text-align:right;" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="' + esc(ui.tutar) + '" placeholder="' + (duzeltMod ? 'Güncel Bakiye' : 'Tutar') + '">' +
-              '<div class="satir-ici-makbuz">' +
-                '<label class="foto-sec-btn" title="Kamera">' + (ui.fotolar.length ? ('Kamera (' + ui.fotolar.length + '/10)') : 'Kamera') + '<input type="file" id="fCamInp" accept="image/*" capture="environment" style="display:none;"></label>' +
-                '<label class="foto-sec-btn yesil" title="Dekont Seç">Dekont<input type="file" id="fGalInp" accept="image/*" multiple style="display:none;"></label>' +
-              '</div>' +
-              '<div class="form-aksiyon-grup">' +
-                '<button type="submit" class="kaydet-btn">' + (ui.duzId ? 'GÜNCELLE' : 'KAYDET') + '</button>' +
-                '<button type="button" class="kaydet-yazdir-btn" id="kaydetYazdirBtn" title="Kaydet ve Yazdır">Yazdır</button>' +
-              '</div>' +
-            '</div>' +
-            fotoOnizlemeHtml +
-            cariBilgiHtml +
-            (duzeltMod ? '<div id="bakiyeDuzeltPanel" class="bakiye-duzelt-panel">' + bakiyeDuzeltPanelHtml() + '</div>' : '') +
-            (ui.hata ? '<div style="margin-top:8px; font-size:12.5px; font-weight:600; color:#b92b27;">' + esc(ui.hata) + '</div>' : '') +
-          '</div>' +
-        '</form>';
+          '</form>'
+        );
     }
 
     var todayIso = bugunIso();
@@ -2516,7 +3441,7 @@ import './client-bridge.ts';
     return '<div class="gun-sonu-kasalar">' + chipler.join('') + '</div>';
   }
 
-  function aramaSonucHtml(bakiyeMi) {
+  function hesaplaAramaVerisi(bakiyeMi) {
     var tumKasa = kulTumKasalarYetkili();
     var erisIds = yetkiliKasaIdleri();
     var havuz = data.kayitlar.filter(function (k) {
@@ -2537,8 +3462,11 @@ import './client-bridge.ts';
     var kAdet = kutuAdet();
     var kutuAcik = kAdet > 0;
     var kelimeler = kel.trim().toLocaleLowerCase('tr').split(/\s+/).filter(Boolean);
+    var gBaz = cariGlobalBaz();
+    var bazSonrasiMod = Boolean(bakiyeMi && ui.bakiyeSadeceBazSonrasi && (gBaz.tarih || gBaz.ts));
     var eslesen = havuz.filter(function (k) {
       if (bakiyeMi && !tur && k.tur === 'transfer') return false;
+      if (bazSonrasiMod && !cariHareketSonrasiMi(k, gBaz.tarih, gBaz.ts)) return false;
       if (kasa !== 'hepsi' && k.kasaId !== kasa) return false;
       if (tur && k.ad !== tur) return false;
       if (bas && k.tarih < bas) return false;
@@ -2573,13 +3501,649 @@ import './client-bridge.ts';
         if (k.ad === 'Nakit Tahsilat') { donNakit += t; donList.nakit.push(k); }
         if (k.tur === 'odeme') { donOdeme += t; donList.odeme.push(k); }
         if (k.tur === 'gider') { donGider += t; donList.gider.push(k); }
-        if (k.ad === 'Visa Tahsilat' || k.ad === 'Mail Order Tahsilat') { donVisa += t; donList.visa.push(k); }
+        if (k.ad === 'Visa Tahsilat') { donVisa += t; donList.visa.push(k); }
         if (k.ad === 'Çek Tahsilat') { donCek += t; donList.cek.push(k); }
         if (k.ad === 'Senet Tahsilat') { donSenet += t; donList.senet.push(k); }
       }
     });
     var net = arti - eksi;
     var netS = net > 0 ? '+' : (net < 0 ? '-' : '');
+    var kasaEtiket = kasa === 'hepsi' ? (tumKasa ? 'Tüm Kasalar' : 'Yetkili Kasalar') : kasaAd(kasa);
+
+    return {
+      tumKasa: tumKasa, havuz: havuz, eslesen: eslesen,
+      kel: kel, bas: bas, bit: bit, tur: tur, kasa: kasa, kasaEtiket: kasaEtiket,
+      kutuF: kutuF, kAdet: kAdet, kutuAcik: kutuAcik, ozetAcik: ozetAcik,
+      arti: arti, eksi: eksi, net: net, netS: netS, gruplar: gruplar,
+      donNakit: donNakit, donOdeme: donOdeme, donGider: donGider,
+      donVisa: donVisa, donCek: donCek, donSenet: donSenet, donList: donList
+    };
+  }
+
+  function aramaTarihEtiket(bas, bit) {
+    if (bas && bit) return bas === bit ? tarihTr(bas) : (tarihTr(bas) + ' - ' + tarihTr(bit));
+    if (bas) return tarihTr(bas) + ' ve sonrası';
+    if (bit) return tarihTr(bit) + ' ve öncesi';
+    return 'Tüm Tarihler';
+  }
+
+  function aramaFiltreNot(v) {
+    var parcalar = [];
+    if (v.tur) parcalar.push('Tür: ' + v.tur);
+    if (v.kel && v.kel.trim()) parcalar.push('Arama: ' + v.kel.trim());
+    if (!v.kutuAcik) return parcalar.join(' · ');
+    var kutuMap = {
+      s_bos: 'Siyah Boş', s_dolu: 'Siyah İşaretli',
+      m_bos: 'Mavi Boş', m_dolu: 'Mavi İşaretli',
+      k_bos: 'Kırmızı Boş', k_dolu: 'Kırmızı İşaretli'
+    };
+    if (v.kutuF && v.kutuF !== 'hepsi' && kutuMap[v.kutuF]) parcalar.push('Kutu: ' + kutuMap[v.kutuF]);
+    return parcalar.join(' · ');
+  }
+
+  function aramaDosyaTarihEki(bas, bit) {
+    if (bas && bit) return bas === bit ? bas : (bas + '_' + bit);
+    if (bas) return bas + '_sonrasi';
+    if (bit) return bit + '_oncesi';
+    return bugunIso();
+  }
+
+  function kayitlarExcelIndir() {
+    var v = hesaplaAramaVerisi(false);
+    if (!v.eslesen.length) {
+      toast('Excel olarak indirilecek kayıt bulunamadı.');
+      return;
+    }
+    var gunSonuData = gunSonuNakitHesapla(v.havuz, v.kasa, v.kasaEtiket);
+    var notTarih = v.bit || v.eslesen[0].tarih || bugunIso();
+    var notBakiye = gunSonuNakitBul(gunSonuData, notTarih);
+    var kasaBakiyeRows = [];
+    if (gunSonuData && gunSonuData.kasaFilter === 'hepsi' && gunSonuData.kasaSeri) {
+      gunSonuData.kasaSeri.forEach(function (ks) {
+        var val = gunSonuNakitBul(ks, notTarih);
+        if (Math.abs(val) >= 0.005) kasaBakiyeRows.push({ kasa: ks.ad, bakiye: Number(val.toFixed(2)) });
+      });
+    }
+
+    var rows = v.eslesen.map(function (k, idx) {
+      var s = normalIsaret(k);
+      var t = Number((Number(k.tutar) || 0).toFixed(2));
+      var b = k.kutular || { s: false, m: false, k: false };
+      return {
+        sira: idx + 1,
+        tarih: tarihTr(k.tarih),
+        saat: kayitSaat(k) || '',
+        kasa: kasaAd(k.kasaId),
+        islemTuru: k.ad || '',
+        banka: k.hedefBanka ? ((k.banka || '') + ' -> ' + k.hedefBanka) : (k.banka || '-'),
+        aciklama: k.aciklama || '-',
+        giris: s === '+' ? t : null,
+        cikis: s === '-' ? t : null,
+        net: s === '+' ? t : (s === '-' ? -t : t),
+        kaydeden: k.olusturanAd || '',
+        durum: k.teslimEdildi ? 'Devredildi' : 'Aktif',
+        kutuS: v.kAdet >= 1 ? (b.s ? 'İşaretli' : 'Boş') : '',
+        kutuM: v.kAdet >= 2 ? (b.m ? 'İşaretli' : 'Boş') : '',
+        kutuK: v.kAdet >= 3 ? (b.k ? 'İşaretli' : 'Boş') : ''
+      };
+    });
+
+    var ozetRows = Object.keys(v.gruplar).sort(function (a, b) {
+      return a.localeCompare(b, 'tr');
+    }).map(function (ad) {
+      var g = v.gruplar[ad];
+      return { islemTuru: ad, adet: g.say, yon: g.s || '', toplam: Number(g.top.toFixed(2)) };
+    });
+
+    var tarihEtiket = aramaTarihEtiket(v.bas, v.bit);
+    var filtreNot = aramaFiltreNot(v);
+    var nowStr = new Date().toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    var safeFirma = (data.firmaAd || 'ErtuKasa').replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'ErtuKasa';
+    var fileName = safeFirma + '_Kayitlar_' + aramaDosyaTarihEki(v.bas, v.bit) + '.xlsx';
+
+    if (window.ErtuCloud && typeof window.ErtuCloud.exportExcelKayitlar === 'function') {
+      try {
+        window.ErtuCloud.exportExcelKayitlar({
+          fileName: fileName,
+          firmaAd: data.firmaAd || 'ErtuKasa',
+          tarihEtiket: tarihEtiket,
+          kasaEtiket: v.kasaEtiket,
+          filtreNot: filtreNot,
+          olusturmaZamani: nowStr,
+          kutuAcik: v.kutuAcik,
+          toplamGiris: Number(v.arti.toFixed(2)),
+          toplamCikis: Number(v.eksi.toFixed(2)),
+          netToplam: Number(v.net.toFixed(2)),
+          gunSonuTarih: tarihTr(notTarih),
+          gunSonuNakit: Number(notBakiye.toFixed(2)),
+          rows: rows,
+          ozetRows: ozetRows,
+          kasaBakiyeRows: kasaBakiyeRows
+        });
+        toast(rows.length + ' kayıt Excel (.xlsx) olarak indirildi.');
+        return;
+      } catch (e) {}
+    }
+
+    var csvHeaders = ['Sıra', 'Tarih', 'Saat', 'Kasa', 'İşlem Türü', 'Banka / Hedef', 'Açıklama', 'Giriş (+)', 'Çıkış (-)', 'Net Tutar', 'Kaydeden', 'Durum'];
+    var csvRows = [csvHeaders].concat(rows.map(function (r) {
+      return [
+        r.sira, r.tarih, r.saat, r.kasa, r.islemTuru, r.banka, r.aciklama,
+        r.giris != null ? r.giris.toFixed(2).replace('.', ',') : '',
+        r.cikis != null ? r.cikis.toFixed(2).replace('.', ',') : '',
+        r.net.toFixed(2).replace('.', ','),
+        r.kaydeden, r.durum
+      ];
+    }));
+    var csv = '\uFEFF' + csvRows.map(function (row) {
+      return row.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(';');
+    }).join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    a.download = fileName.replace(/\.xlsx$/i, '.csv');
+    a.click();
+    toast(rows.length + ' kayıt CSV olarak indirildi.');
+  }
+
+  function bakiyeExcelModalAc() {
+    var kul = aktifKul();
+    var hk = islemHedefKasa();
+    var varsayilanKasaId = (hk && hk.id !== '__none__') ? hk.id : anaKasa().id;
+    var tumKasaList = data.kasalar.filter(function (x) { return x.aktif; });
+    if (!tumKasaList.length) tumKasaList = data.kasalar.slice();
+
+    var state = {
+      mode: 'satis',
+      fallbackOp: 'Satış',
+      kasaId: varsayilanKasaId,
+      defaultDate: bugunIso(),
+      skipDuplicates: true,
+      autoAddCari: true,
+      sheet: null,
+      colMap: null,
+      parsed: [],
+      skipped: 0,
+      dupCount: 0,
+      importing: false,
+      errMsg: ''
+    };
+
+    function mevcutKayitImzaSeti() {
+      var set = Object.create(null);
+      var tx = data.kayitlar || [];
+      for (var i = 0; i < tx.length; i++) {
+        var k = tx[i];
+        var sig = String(k.tarih || '') + '|' + String(k.ad || '') + '|' + normCariKey(k.aciklama) + '|' + (Number(k.tutar) || 0).toFixed(2);
+        set[sig] = true;
+      }
+      return set;
+    }
+
+    function yenidenParseEt() {
+      if (!state.sheet || !window.ErtuCloud || !window.ErtuCloud.parseBakiyeSheetRows) {
+        state.parsed = [];
+        state.skipped = 0;
+        state.dupCount = 0;
+        return;
+      }
+      var res = window.ErtuCloud.parseBakiyeSheetRows(state.sheet, {
+        mode: state.mode,
+        defaultDate: state.defaultDate || bugunIso(),
+        fallbackOp: state.fallbackOp,
+        colMap: state.colMap
+      });
+      var existingSet = mevcutKayitImzaSeti();
+      var seenInFile = Object.create(null);
+      var dupCount = 0;
+      for (var i = 0; i < res.rows.length; i++) {
+        var r = res.rows[i];
+        var sig = r.tarih + '|' + r.ad + '|' + normCariKey(r.aciklama) + '|' + r.tutar.toFixed(2);
+        r._dup = Boolean(existingSet[sig] || seenInFile[sig]);
+        seenInFile[sig] = true;
+        if (r._dup) dupCount++;
+      }
+      state.parsed = res.rows;
+      state.skipped = res.skipped;
+      state.dupCount = dupCount;
+    }
+
+    function sutunSelectHtml(id, label, selectedIdx, optional) {
+      var hdrs = (state.sheet && state.sheet.headers) ? state.sheet.headers : [];
+      var opts = (optional ? '<option value="-1"' + (selectedIdx < 0 ? ' selected' : '') + '>(Yok)</option>' : '') +
+        hdrs.map(function (h, idx) {
+          return '<option value="' + idx + '"' + (idx === selectedIdx ? ' selected' : '') + '>' + esc(h) + '</option>';
+        }).join('');
+      return '<div><label for="' + id + '">' + esc(label) + '</label><select id="' + id + '">' + opts + '</select></div>';
+    }
+
+    function ciz(keepScroll) {
+      var aktifSatirlar = state.skipDuplicates
+        ? state.parsed.filter(function (r) { return !r._dup; })
+        : state.parsed;
+      var topSatis = 0, topAlis = 0, topDiger = 0, bazSonrasiAdet = 0;
+      var gBaz = cariGlobalBaz();
+      var bazTar = gBaz.tarih || '';
+      var satisAdet = 0, alisAdet = 0;
+      for (var i = 0; i < aktifSatirlar.length; i++) {
+        var r = aktifSatirlar[i];
+        if (r.ad === 'Satış') { topSatis += r.tutar; satisAdet++; }
+        else if (r.ad === 'Satın Alma') { topAlis += r.tutar; alisAdet++; }
+        else topDiger += r.tutar;
+        if (!bazTar || r.tarih >= bazTar) bazSonrasiAdet++;
+      }
+      var kasaOpts = tumKasaList.map(function (ks) {
+        return '<option value="' + esc(ks.id) + '"' + (ks.id === state.kasaId ? ' selected' : '') + '>' + esc(ks.ad) + '</option>';
+      }).join('');
+
+      var mapHtml = state.sheet ? (
+        '<div class="excel-map-grid">' +
+          sutunSelectHtml('bxMapDate', 'Tarih Sütunu', state.colMap.dateCol, true) +
+          sutunSelectHtml('bxMapName', 'Cari / Müşteri', state.colMap.nameCol, false) +
+          sutunSelectHtml('bxMapAmt', 'Tutar Sütunu', state.colMap.amountCol, state.colMap.debitCol >= 0 || state.colMap.creditCol >= 0) +
+          sutunSelectHtml('bxMapType', 'Tür Sütunu', state.colMap.typeCol, true) +
+          sutunSelectHtml('bxMapDesc', 'Belge No / Not', state.colMap.descCol, true) +
+        '</div>'
+      ) : '';
+
+      var previewHtml = '';
+      if (state.sheet) {
+        var onizleme = state.parsed.slice(0, 10);
+        previewHtml =
+          '<div class="excel-ozet-satir">' +
+            '<span class="arama-kalem-rozet genel-toplam">Eklenecek: ' + aktifSatirlar.length + ' kayıt</span>' +
+            (satisAdet ? '<span class="arama-kalem-rozet" style="border-color:#f0c9a3; color:#9c4a00; background:#fff4ec;">Satış (' + satisAdet + '): ' + paraFormat(topSatis) + '</span>' : '') +
+            (alisAdet ? '<span class="arama-kalem-rozet gelir">Satın Alma (' + alisAdet + '): ' + paraFormat(topAlis) + '</span>' : '') +
+            (topDiger > 0 ? '<span class="arama-kalem-rozet">Diğer: ' + paraFormat(topDiger) + '</span>' : '') +
+            (state.dupCount ? '<span class="cari-baz-bilgi">Mükerrer: <strong>' + state.dupCount + '</strong></span>' : '') +
+            (state.skipped ? '<span class="cari-baz-bilgi">Atlanan boş/toplam: <strong>' + state.skipped + '</strong></span>' : '') +
+          '</div>' +
+          (bazTar ? '<div style="font-size:11.5px; color:#36506b; margin-bottom:8px;">Aktif cari baz tarihi: <strong>' + esc(tarihTr(bazTar)) + '</strong> · İçeri aktarılacak kayıtlardan <strong>' + bazSonrasiAdet + '</strong> tanesi güncel cari bakiyelere doğrudan işlenecek.</div>' : '') +
+          '<div class="excel-secenek-satir">' +
+            '<label><input type="checkbox" id="bxSkipDup"' + (state.skipDuplicates ? ' checked' : '') + '> Aynı (mükerrer) kayıtları atla</label>' +
+            '<label><input type="checkbox" id="bxAutoCari"' + (state.autoAddCari ? ' checked' : '') + '> Listede olmayan carileri Cari Listesine ekle (baz: 0,00)</label>' +
+          '</div>' +
+          (onizleme.length ? (
+            '<div class="excel-onizleme-wrap"><table><thead><tr><th style="width:88px;">Tarih</th><th style="width:98px;">İşlem</th><th>Cari / Açıklama</th><th style="text-align:right; width:115px;">Tutar</th><th style="width:76px;">Durum</th></tr></thead><tbody>' +
+              onizleme.map(function (r) {
+                var turCls = r.ad === 'Satış' || r.ad === 'Borç Ekle' ? 'borc' : 'alacak';
+                return '<tr class="' + (r._dup && state.skipDuplicates ? 'mukerrer' : '') + '">' +
+                  '<td>' + esc(tarihTr(r.tarih)) + '</td>' +
+                  '<td><span class="ac-bakiye-pill ' + turCls + '" style="font-size:11px;">' + esc(r.ad) + '</span></td>' +
+                  '<td>' + esc(r.aciklama) + '</td>' +
+                  '<td style="text-align:right; font-weight:700;">' + paraFormat(r.tutar) + '</td>' +
+                  '<td style="font-size:11px; color:' + (r._dup ? '#9c4a00' : '#0f7644') + ';">' + (r._dup ? 'Mükerrer' : 'Yeni') + '</td>' +
+                '</tr>';
+              }).join('') +
+            '</tbody></table></div>' +
+            (state.parsed.length > 10 ? '<div style="font-size:11.5px; color:#54708f; margin-top:5px;">Önizlemede ilk 10 satır gösteriliyor (toplam okunan: ' + state.parsed.length + ' satır).</div>' : '')
+          ) : '<div style="text-align:center; padding:18px; color:#54708f; background:#f7fbff; border:1px dashed #b4cde6; border-radius:7px;">Seçilen sütun eşleşmesiyle geçerli satır bulunamadı.</div>');
+      }
+
+      var html =
+        '<div class="bakiye-excel-modal">' +
+          '<div class="modal-ust"><h3>Excel Toplu Satış / Satın Alma Yükle</h3><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
+          '<div class="modal-govde">' +
+            '<div style="font-size:12px; color:#47627e; margin-bottom:9px;">Yüksek adetli Excel (.xlsx / .xls / .csv) satış ve satın alma listelerini tek seferde Bakiye İşlemlerine yükleyin. Eski tarihlerden bağımsız olarak cari baz tarihinden sonraki kayıtlar bakiyelere otomatik işlenir.</div>' +
+            '<div class="excel-mod-grup">' +
+              '<button type="button" class="excel-mod-btn' + (state.mode === 'satis' ? ' aktif' : '') + '" data-bx-mod="satis">Satış Listesi</button>' +
+              '<button type="button" class="excel-mod-btn' + (state.mode === 'satin-alma' ? ' aktif' : '') + '" data-bx-mod="satin-alma">Satın Alma Listesi</button>' +
+              '<button type="button" class="excel-mod-btn' + (state.mode === 'auto' ? ' aktif' : '') + '" data-bx-mod="auto">Otomatik (Tür Sütunu)</button>' +
+            '</div>' +
+            '<div class="excel-ayar-satir">' +
+              '<div><label for="bxKasaSel">Hedef Kasa</label><select id="bxKasaSel">' + kasaOpts + '</select></div>' +
+              '<div><label for="bxDefDate">Varsayılan Tarih</label><input type="date" id="bxDefDate" value="' + esc(state.defaultDate) + '"></div>' +
+              '<div style="display:flex; gap:6px;">' +
+                '<label class="aksiyon-btn koyu" style="flex:1; text-align:center; padding:7px 10px; font-size:12px; cursor:pointer;">Excel Seç<input type="file" id="bxFileInp" accept=".xlsx,.xls,.csv,.txt" style="display:none;"></label>' +
+                '<button type="button" class="aksiyon-btn" id="bxTplBtn" style="padding:7px 9px; font-size:12px; white-space:nowrap;">Şablon (.xlsx)</button>' +
+              '</div>' +
+            '</div>' +
+            (state.sheet ? '<div style="font-size:12px; color:#1558a8; margin-bottom:7px; font-weight:600;">Dosya: ' + esc(state.sheet.fileName) + (state.sheet.sheetName ? ' · Sayfa: ' + esc(state.sheet.sheetName) : '') + '</div>' : '') +
+            (state.errMsg ? '<div class="hata-kutusu" style="margin-bottom:9px;">' + esc(state.errMsg) + '</div>' : '') +
+            mapHtml +
+            previewHtml +
+          '</div>' +
+          '<div class="modal-alt">' +
+            '<button type="button" class="aksiyon-btn" id="bxIptalBtn">Vazgeç</button>' +
+            '<button type="button" class="aksiyon-btn koyu" id="bxAktarBtn"' + ((!state.sheet || !aktifSatirlar.length || state.importing) ? ' disabled' : '') + '>' +
+              (state.importing ? 'Kaydediliyor...' : (aktifSatirlar.length + ' Kaydı İçeri Aktar')) +
+            '</button>' +
+          '</div>' +
+        '</div>';
+
+      showModal(html, false, Boolean(keepScroll));
+
+      var mK = document.getElementById('mKapat'); if (mK) mK.onclick = closeModal;
+      var bxI = document.getElementById('bxIptalBtn'); if (bxI) bxI.onclick = closeModal;
+      document.querySelectorAll('[data-bx-mod]').forEach(function (btn) {
+        btn.onclick = function () {
+          state.mode = btn.getAttribute('data-bx-mod') || 'satis';
+          state.fallbackOp = state.mode === 'satin-alma' ? 'Satın Alma' : 'Satış';
+          yenidenParseEt();
+          ciz(true);
+        };
+      });
+      var ks = document.getElementById('bxKasaSel');
+      if (ks) ks.onchange = function () { state.kasaId = ks.value; };
+      var dd = document.getElementById('bxDefDate');
+      if (dd) dd.onchange = function () { state.defaultDate = dd.value || bugunIso(); yenidenParseEt(); ciz(true); };
+      var tpl = document.getElementById('bxTplBtn');
+      if (tpl) tpl.onclick = function () {
+        if (window.ErtuCloud && window.ErtuCloud.downloadBakiyeExcelTemplate) {
+          window.ErtuCloud.downloadBakiyeExcelTemplate();
+          toast('Örnek Satış / Satın Alma Excel şablonu indirildi.');
+        }
+      };
+      var fi = document.getElementById('bxFileInp');
+      if (fi) fi.onchange = function (ev) {
+        var f = ev.target.files && ev.target.files[0];
+        ev.target.value = '';
+        if (!f || !window.ErtuCloud || !window.ErtuCloud.readExcelBakiyeSheet) return;
+        state.errMsg = '';
+        toast('Excel dosyası okunuyor...');
+        window.ErtuCloud.readExcelBakiyeSheet(f).then(function (sheet) {
+          if (!sheet || !sheet.rows || !sheet.rows.length) {
+            state.errMsg = 'Dosyada okunabilir veri satırı bulunamadı.';
+            state.sheet = null;
+            ciz(true);
+            return;
+          }
+          state.sheet = sheet;
+          state.colMap = Object.assign({}, sheet.detected);
+          yenidenParseEt();
+          ciz(false);
+        }).catch(function (err) {
+          state.errMsg = 'Excel okunamadı: ' + (err && err.message ? err.message : 'Geçersiz dosya');
+          ciz(true);
+        });
+      };
+
+      var mapIds = [
+        ['bxMapDate', 'dateCol'],
+        ['bxMapName', 'nameCol'],
+        ['bxMapAmt', 'amountCol'],
+        ['bxMapType', 'typeCol'],
+        ['bxMapDesc', 'descCol']
+      ];
+      mapIds.forEach(function (pair) {
+        var el = document.getElementById(pair[0]);
+        if (el) el.onchange = function () {
+          state.colMap[pair[1]] = Number(el.value);
+          yenidenParseEt();
+          ciz(true);
+        };
+      });
+      var sd = document.getElementById('bxSkipDup');
+      if (sd) sd.onchange = function () { state.skipDuplicates = sd.checked; ciz(true); };
+      var ac = document.getElementById('bxAutoCari');
+      if (ac) ac.onchange = function () { state.autoAddCari = ac.checked; };
+
+      var akt = document.getElementById('bxAktarBtn');
+      if (akt) akt.onclick = function () {
+        if (state.importing || !aktifSatirlar.length) return;
+        state.importing = true;
+        akt.disabled = true;
+        akt.textContent = 'Kaydediliyor...';
+
+        var maxExistingId = 0;
+        for (var i = 0; i < data.kayitlar.length; i++) {
+          var kid = Number(data.kayitlar[i].id) || 0;
+          if (kid > maxExistingId) maxExistingId = kid;
+        }
+        var gBazNow = cariGlobalBaz();
+        var baseId = Math.max(Date.now(), maxExistingId + 1, (gBazNow.ts || 0) + 1);
+
+        var yeniKayitlar = new Array(aktifSatirlar.length);
+        var cariEklendiSay = 0;
+        var mevcutCariList = cariListesi();
+        var mevcutCariMap = Object.create(null);
+        for (var cIdx = 0; cIdx < mevcutCariList.length; cIdx++) {
+          mevcutCariMap[normCariKey(mevcutCariList[cIdx].ad)] = true;
+        }
+
+        for (var j = 0; j < aktifSatirlar.length; j++) {
+          var row = aktifSatirlar[j];
+          yeniKayitlar[j] = {
+            id: baseId + j,
+            kasaId: state.kasaId,
+            tarih: row.tarih || bugunIso(),
+            tur: 'bakiye',
+            ad: row.ad,
+            aciklama: row.aciklama || row.cari || '-',
+            tutar: row.tutar,
+            fotolar: [],
+            kutular: { s: false, m: false, k: false },
+            olusturanId: kul.id,
+            olusturanAd: kul.ad
+          };
+          if (state.autoAddCari && row.cari && mevcutCariList.length < 5000) {
+            var ck = normCariKey(row.cari);
+            if (ck && !mevcutCariMap[ck]) {
+              var newCari = {
+                ad: row.cari,
+                bakiye: 0,
+                not: ''
+              };
+              mevcutCariMap[ck] = newCari;
+              mevcutCariList.push(newCari);
+              cariEklendiSay++;
+            }
+          }
+        }
+
+        data.kayitlar = yeniKayitlar.concat(data.kayitlar);
+        if (cariEklendiSay > 0) {
+          data.yetkiAyar.cariListesi = mevcutCariList;
+          if (!data.yetkiAyar.cariBazTs && !data.yetkiAyar.cariBazTarih) {
+            var nowD = new Date();
+            data.yetkiAyar.cariBazTs = baseId - 1;
+            data.yetkiAyar.cariBazTarih = bugunIso();
+            data.yetkiAyar.cariGuncelleme = tarihTr(bugunIso()) + ' ' + String(nowD.getHours()).padStart(2, '0') + ':' + String(nowD.getMinutes()).padStart(2, '0');
+          }
+        }
+
+        if (yeniKayitlar.length > 200) {
+          toast(yeniKayitlar.length + ' kayıt sunucuya kaydediliyor...');
+        }
+        var p = save();
+        Promise.resolve(p).finally(function () {
+          closeModal();
+          render();
+          var msg = yeniKayitlar.length + ' adet bakiye kaydı yüklendi';
+          if (cariEklendiSay > 0) msg += ' (' + cariEklendiSay + ' yeni cari eklendi)';
+          toast(msg + '.');
+        });
+      };
+    }
+
+    ciz(false);
+  }
+
+  function kayitlarA4YazdirAc() {
+    var v = hesaplaAramaVerisi(false);
+    if (!v.eslesen.length) {
+      toast('Yazdırılacak kayıt bulunamadı.');
+      return;
+    }
+    var gunSonuData = gunSonuNakitHesapla(v.havuz, v.kasa, v.kasaEtiket);
+    var notTarih = v.bit || v.eslesen[0].tarih || bugunIso();
+    var notBakiye = gunSonuNakitBul(gunSonuData, notTarih);
+    var tarihEtiket = aramaTarihEtiket(v.bas, v.bit);
+    var filtreNot = aramaFiltreNot(v);
+    var nowStr = new Date().toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+    var savedOrient = 'portrait';
+    try {
+      if (localStorage.getItem('ertukasa_rapor_orient') === 'landscape') savedOrient = 'landscape';
+    } catch (e) {}
+    var gunSonuGoster = true;
+
+    function kasaOzetSatirText(tarihIso) {
+      if (!gunSonuData || gunSonuData.kasaFilter !== 'hepsi' || !gunSonuData.kasaSeri) return '';
+      var parts = [];
+      gunSonuData.kasaSeri.forEach(function (ks) {
+        var val = gunSonuNakitBul(ks, tarihIso);
+        if (Math.abs(val) < 0.005) return;
+        parts.push(esc(ks.ad) + ': <strong>' + paraFormat(val) + '</strong>');
+      });
+      return parts.join(' &nbsp;|&nbsp; ');
+    }
+
+    function tbodyHtmlOlustur(gosterGunSonu) {
+      var satirlar = [];
+      for (var i = 0; i < v.eslesen.length; i++) {
+        var k = v.eslesen[i];
+        if (gosterGunSonu && gunSonuData && (i === 0 || v.eslesen[i - 1].tarih !== k.tarih)) {
+          var gb = gunSonuNakitBul(gunSonuData, k.tarih);
+          var ksText = kasaOzetSatirText(k.tarih);
+          satirlar.push(
+            '<tr class="a4-gun-sonu">' +
+              '<td colspan="6">Gün bitimi kasa nakit (' + tarihTr(k.tarih) + ' · ' + esc(v.kasaEtiket) + ')' + (ksText ? ' — ' + ksText : '') + '</td>' +
+              '<td colspan="2" class="sag">' + paraFormat(gb) + '</td>' +
+            '</tr>'
+          );
+        }
+        var s = normalIsaret(k);
+        var t = Number(k.tutar) || 0;
+        var saat = kayitSaat(k);
+        var bankaTxt = k.hedefBanka ? ((k.banka || '') + ' -> ' + k.hedefBanka) : (k.banka || '');
+        var aciklamaTam = esc(k.aciklama || '-') + (bankaTxt ? '<div style="font-size:8px; color:#475569; margin-top:1px;">' + esc(bankaTxt) + '</div>' : '');
+        satirlar.push(
+          '<tr>' +
+            '<td class="ort">' + (i + 1) + '</td>' +
+            '<td>' + tarihTr(k.tarih) + (saat ? '<div style="font-size:8px; color:#64748b;">' + esc(saat) + '</div>' : '') + '</td>' +
+            '<td>' + esc(kasaAd(k.kasaId)) + '</td>' +
+            '<td>' + esc(k.ad || '') + '</td>' +
+            '<td>' + aciklamaTam + '</td>' +
+            '<td class="sag" style="color:' + (s === '+' ? '#0f5132' : '#94a3b8') + ';">' + (s === '+' ? paraFormat(t) : '-') + '</td>' +
+            '<td class="sag" style="color:' + (s === '-' ? '#842029' : '#94a3b8') + ';">' + (s === '-' ? paraFormat(t) : '-') + '</td>' +
+            '<td>' + esc(k.olusturanAd || '') + '</td>' +
+          '</tr>'
+        );
+      }
+      satirlar.push(
+        '<tr class="a4-toplam-satir">' +
+          '<td colspan="5" class="sag">GENEL TOPLAM (' + v.eslesen.length + ' kayıt) · NET: ' + v.netS + ' ' + paraFormat(Math.abs(v.net)) + '</td>' +
+          '<td class="sag">' + paraFormat(v.arti) + '</td>' +
+          '<td class="sag">' + paraFormat(v.eksi) + '</td>' +
+          '<td></td>' +
+        '</tr>'
+      );
+      return satirlar.join('');
+    }
+
+    var ustKasaOzet = kasaOzetSatirText(notTarih);
+    var colWidths = savedOrient === 'landscape'
+      ? ['4%', '10%', '13%', '15%', '28%', '10%', '10%', '10%']
+      : ['4%', '11%', '13%', '15%', '26%', '11%', '11%', '9%'];
+    var colGroupHtml = '<colgroup>' + colWidths.map(function (w) { return '<col style="width:' + w + ';">'; }).join('') + '</colgroup>';
+
+    showModal(
+      '<div class="modal-ust no-print"><h2>A4 KASA İŞLEM RAPORU</h2><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
+      '<div class="a4-rapor-arac no-print">' +
+        '<div class="a4-rapor-arac-grup">' +
+          '<select id="raporOrientSel" aria-label="Sayfa yönü">' +
+            '<option value="portrait"' + (savedOrient === 'portrait' ? ' selected' : '') + '>A4 Dikey</option>' +
+            '<option value="landscape"' + (savedOrient === 'landscape' ? ' selected' : '') + '>A4 Yatay</option>' +
+          '</select>' +
+          '<label class="a4-rapor-check"><input type="checkbox" id="raporGunSonuChk" checked> Gün sonu nakit satırları</label>' +
+        '</div>' +
+        '<div class="a4-rapor-arac-grup">' +
+          '<button type="button" class="aksiyon-btn excel-btn" id="raporExcelBtn">Excel İndir</button>' +
+          '<button type="button" class="aksiyon-btn koyu" id="raporYazdirBtn">Yazdır (A4)</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="a4-rapor-onizleme-sarmal">' +
+        '<div class="a4-rapor-kagidi" id="a4RaporKagit">' +
+          '<div class="a4-rapor-ust">' +
+            '<div>' +
+              '<div class="a4-rapor-firma">' + esc(data.firmaAd || 'ErtuKasa') + '</div>' +
+              '<div class="a4-rapor-baslik">Kasa İşlem Raporu</div>' +
+            '</div>' +
+            '<div class="a4-rapor-meta">' +
+              '<div><strong>Tarih Aralığı:</strong> ' + esc(tarihEtiket) + '</div>' +
+              '<div><strong>Kasa:</strong> ' + esc(v.kasaEtiket) + '</div>' +
+              '<div><strong>Rapor Tarihi:</strong> ' + esc(nowStr) + '</div>' +
+              '<div><strong>Kayıt Sayısı:</strong> ' + v.eslesen.length + '</div>' +
+            '</div>' +
+          '</div>' +
+          (filtreNot ? '<div class="a4-rapor-filtre-not"><strong>Aktif Filtreler:</strong> ' + esc(filtreNot) + '</div>' : '') +
+          '<div class="a4-rapor-ozet-grid">' +
+            '<div class="a4-rapor-ozet-kutu"><span>Kayıt Adedi</span><strong>' + v.eslesen.length + '</strong></div>' +
+            '<div class="a4-rapor-ozet-kutu"><span>Toplam Giriş (+)</span><strong>' + paraFormat(v.arti) + '</strong></div>' +
+            '<div class="a4-rapor-ozet-kutu"><span>Toplam Çıkış (-)</span><strong>' + paraFormat(v.eksi) + '</strong></div>' +
+            '<div class="a4-rapor-ozet-kutu net"><span>Net Toplam</span><strong>' + v.netS + ' ' + paraFormat(Math.abs(v.net)) + '</strong></div>' +
+            '<div class="a4-rapor-ozet-kutu net"><span>Gün Bitimi Nakit (' + tarihTr(notTarih) + ')</span><strong>' + paraFormat(notBakiye) + '</strong></div>' +
+          '</div>' +
+          (ustKasaOzet ? '<div class="a4-rapor-kasa-ozet"><strong>Kasalar (' + tarihTr(notTarih) + ' gün bitimi):</strong> ' + ustKasaOzet + '</div>' : '') +
+          '<table class="a4-rapor-tablo" id="a4RaporTablo">' +
+            colGroupHtml +
+            '<thead><tr>' +
+              '<th class="ort">#</th>' +
+              '<th>Tarih / Saat</th>' +
+              '<th>Kasa</th>' +
+              '<th>İşlem Türü</th>' +
+              '<th>Açıklama / Banka</th>' +
+              '<th class="sag">Giriş (+)</th>' +
+              '<th class="sag">Çıkış (-)</th>' +
+              '<th>Kaydeden</th>' +
+            '</tr></thead>' +
+            '<tbody id="a4RaporTbody">' + tbodyHtmlOlustur(gunSonuGoster) + '</tbody>' +
+          '</table>' +
+          '<div class="a4-rapor-alt">' +
+            '<div class="a4-rapor-bilgi-not">ErtuKasa · ' + esc(data.firmaAd || '') + ' · ' + esc(nowStr) + '</div>' +
+            '<div style="display:flex; gap:24px;">' +
+              '<div class="a4-imza-kutu"><div class="a4-imza-cizgi"></div><div>Hazırlayan</div></div>' +
+              '<div class="a4-imza-kutu"><div class="a4-imza-cizgi"></div><div>Kontrol / Onay</div></div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>',
+      false
+    );
+
+    var orientSel = document.getElementById('raporOrientSel');
+    var gunSonuChk = document.getElementById('raporGunSonuChk');
+    var tbodyEl = document.getElementById('a4RaporTbody');
+    var tabloEl = document.getElementById('a4RaporTablo');
+
+    function uygulaSayfaYonu() {
+      var orient = (orientSel && orientSel.value === 'landscape') ? 'landscape' : 'portrait';
+      try { localStorage.setItem('ertukasa_rapor_orient', orient); } catch (e) {}
+      var ws = orient === 'landscape'
+        ? ['4%', '10%', '13%', '15%', '28%', '10%', '10%', '10%']
+        : ['4%', '11%', '13%', '15%', '26%', '11%', '11%', '9%'];
+      if (tabloEl) {
+        var cols = tabloEl.querySelectorAll('colgroup col');
+        ws.forEach(function (w, idx) { if (cols[idx]) cols[idx].style.width = w; });
+      }
+      setPrintPageRule('@page { size: A4 ' + orient + '; margin: 10mm; }');
+    }
+
+    document.body.classList.remove('yazdir-80mm', 'yazdir-58mm', 'yazdir-a4', 'makbuz-acik');
+    document.body.classList.add('yazdir-rapor-a4');
+    uygulaSayfaYonu();
+
+    if (orientSel) orientSel.onchange = uygulaSayfaYonu;
+    if (gunSonuChk) gunSonuChk.onchange = function () {
+      if (tbodyEl) tbodyEl.innerHTML = tbodyHtmlOlustur(Boolean(gunSonuChk.checked));
+    };
+    document.getElementById('mKapat').onclick = closeModal;
+    document.getElementById('raporExcelBtn').onclick = kayitlarExcelIndir;
+    document.getElementById('raporYazdirBtn').onclick = function () {
+      document.body.classList.remove('yazdir-80mm', 'yazdir-58mm', 'yazdir-a4', 'makbuz-acik');
+      document.body.classList.add('yazdir-rapor-a4');
+      uygulaSayfaYonu();
+      window.print();
+    };
+  }
+
+  function aramaSonucHtml(bakiyeMi) {
+    var v = hesaplaAramaVerisi(bakiyeMi);
+    var tumKasa = v.tumKasa, havuz = v.havuz, eslesen = v.eslesen;
+    var bit = v.bit, kasa = v.kasa, kutuAcik = v.kutuAcik, ozetAcik = v.ozetAcik;
+    var arti = v.arti, eksi = v.eksi, net = v.net, netS = v.netS, gruplar = v.gruplar;
+    var donNakit = v.donNakit, donOdeme = v.donOdeme, donGider = v.donGider;
+    var donVisa = v.donVisa, donCek = v.donCek, donSenet = v.donSenet, donList = v.donList;
 
     function ozetAltAciklama(list, byType) {
       if (!list || !list.length) return '';
@@ -2644,6 +4208,7 @@ import './client-bridge.ts';
       { key: 'kredi', label: 'KREDİ KARTI' },
       { key: 'bakiye', label: 'BAKİYE' },
       { key: 'kasa', label: 'KASA TRANSFERİ' },
+      { key: 'kapanis', label: 'KASA KAPANIŞ' },
       { key: 'diger', label: 'DİĞER' }
     ];
     var katGruplari = {};
@@ -2699,16 +4264,36 @@ import './client-bridge.ts';
       '</div>';
     }
 
+    var canliCariKartHtml = '';
+    if (bakiyeMi && v.kel && v.kel.trim()) {
+      var matchCari = cariBul(v.kel.trim());
+      if (matchCari) {
+        var mcb = cariCanliBilgi(matchCari);
+        var mbi = cariBakiyeBilgi(mcb.guncelBakiye);
+        var mlbi = cariBakiyeBilgi(mcb.listeBakiye);
+        canliCariKartHtml = '<div class="bakiye-canli-kart">' +
+          '<div><strong>' + esc(mcb.ad) + '</strong>' +
+            (Math.abs(mcb.legacyBakiye) > 0.004 ? '<span style="font-size:11px; color:#9c4a00; margin-left:8px;">(Kayıt defterine aktarılmamış eski bakiye var)</span>' : '') +
+          '</div>' +
+          '<div class="bakiye-canli-rakamlar">' +
+            (Math.abs(mcb.listeBakiye) > 0.004 ? '<span class="cari-baz-bilgi">Devir: <strong>' + esc(mlbi.metin) + '</strong></span>' : '') +
+            '<span class="cari-baz-bilgi">İşlemler (' + mcb.hareketAdet + '): <strong>' + esc(cariDeltaMetin(mcb.hareket)) + '</strong></span>' +
+            '<span class="ac-bakiye-pill ' + mbi.cls + '" style="font-size:13px; padding:3px 10px;">Güncel Bakiye: ' + esc(mbi.metin) + '</span>' +
+          '</div>' +
+        '</div>';
+      }
+    }
+
     var rakamlarGoster = bakiyeMi || !rozetler || ozetAcik;
 
-    return '<div class="sonuc-ozet-bar">' +
+    return canliCariKartHtml + '<div class="sonuc-ozet-bar">' +
       '<div class="ozet-bar-ust">' +
         (rakamlarGoster ? (
           '<div class="ozet-bar-rakamlar">' +
-            '<span>' + (bakiyeMi ? '' : '') + eslesen.length + ' kayıt</span>' +
+            '<span>' + eslesen.length + ' kayıt</span>' +
             '<span class="arama-kalem-rozet gelir">+ ' + paraFormat(arti) + '</span>' +
             '<span class="arama-kalem-rozet gider">- ' + paraFormat(eksi) + '</span>' +
-            '<span class="arama-kalem-rozet genel-toplam">' + (bakiyeMi ? 'CARİ BAKİYE: ' : 'NET TOPLAM: ') + netS + ' ' + paraFormat(Math.abs(net)) + '</span>' +
+            '<span class="arama-kalem-rozet genel-toplam">' + (bakiyeMi ? 'LİSTE NETİ: ' : 'NET TOPLAM: ') + netS + ' ' + paraFormat(Math.abs(net)) + '</span>' +
           '</div>'
         ) : '') +
         (rozetler ? '<button type="button" class="aksiyon-btn" id="abOzetToggle" style="padding:4px 10px; font-size:12px; margin-left:auto;">' + (bakiyeMi ? 'Kalem Özeti ' : 'Dönem Özeti ') + (ozetAcik ? '▾' : '▸') + '</button>' : '') +
@@ -2783,11 +4368,15 @@ import './client-bridge.ts';
       '</div>'
     ) : '';
 
+    var gBazBar = cariGlobalBaz();
     return '<div class="filtre-panel">' +
       '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">' +
-        '<div class="form-etiket" style="margin:0;">' + (bakiyeMi ? 'Kartsız Cari Defter & Bakiye Takibi (Tahsilat -, Satış/Borç +)' : 'Tüm İşlem Kayıtları & Dönem Özeti') + '</div>' +
-        '<div style="display:flex; gap:6px;">' +
-          (bakiyeMi && isYonetici() ? '<label class="aksiyon-btn koyu" style="padding:5px 10px; font-size:12px; cursor:pointer;">CSV Yükle<input type="file" id="csvYukleInp" accept=".csv,.txt" style="display:none;"></label>' : '') +
+        '<div class="form-etiket" style="margin:0;">' + (bakiyeMi ? 'Kartsız Cari Defter &amp; Bakiye Takibi (Tahsilat -, Satış/Borç +)' : 'Tüm İşlem Kayıtları &amp; Dönem Özeti') + '</div>' +
+        '<div class="filtre-ust-araclar">' +
+          (!bakiyeMi ? '<button type="button" id="abExcelBtn" class="aksiyon-btn excel-btn" style="padding:5px 10px; font-size:12px;">Excel İndir</button>' : '') +
+          (!bakiyeMi ? '<button type="button" id="abPrintBtn" class="aksiyon-btn koyu" style="padding:5px 10px; font-size:12px;">A4 Yazdır</button>' : '') +
+          (bakiyeMi && (gBazBar.tarih || gBazBar.ts) ? '<button type="button" id="abBazSonrasiBtn" class="aksiyon-btn cari-filtre-btn' + (ui.bakiyeSadeceBazSonrasi ? ' aktif' : '') + '" style="padding:5px 10px; font-size:12px;">' + (ui.bakiyeSadeceBazSonrasi ? 'Baz Sonrası: Açık' : 'Baz Sonrası (' + tarihTr(gBazBar.tarih || bugunIso()) + ')') + '</button>' : '') +
+          (bakiyeMi && isYonetici() ? '<button type="button" id="abBakiyeExcelBtn" class="aksiyon-btn koyu" style="padding:5px 10px; font-size:12px;">Excel Toplu Yükle</button>' : '') +
           (!bakiyeMi && kutuAcik ? '<button type="button" id="kutuAcKapatBtn" class="aksiyon-btn" style="padding:5px 10px; font-size:12px;">' + kAdet + ' Kutu: Açık</button>' : '') +
         '</div>' +
       '</div>' +
@@ -2937,31 +4526,55 @@ import './client-bridge.ts';
     var tumu = cariListesi();
     var q = (ui.cariKelime || '').trim().toLocaleLowerCase('tr');
     var kelimeler = q ? q.split(/\s+/).filter(Boolean) : [];
-    var eslesen = tumu.filter(function (c) {
+    var tumBilgi = tumu.map(function (c, origIdx) {
+      var cb = cariCanliBilgi(c);
+      cb.origIdx = origIdx;
+      return cb;
+    });
+    var hareketliToplam = tumBilgi.filter(function (cb) { return cb.toplamAdet > 0; }).length;
+    var legacySay = tumBilgi.filter(function (cb) { return Math.abs(cb.legacyBakiye) > 0.004; }).length;
+    var eslesen = tumBilgi.filter(function (cb) {
+      if (ui.cariSadeceHareketli && cb.toplamAdet === 0) return false;
       if (!kelimeler.length) return true;
-      var metin = (c.ad + ' ' + (c.not || '')).toLocaleLowerCase('tr');
+      var metin = (cb.ad + ' ' + (cb.not || '')).toLocaleLowerCase('tr');
       return kelimeler.every(function (w) { return metin.indexOf(w) !== -1; });
     });
 
-    var topBorc = 0, topAlacak = 0;
-    eslesen.forEach(function (c) {
-      var b = Number(c.bakiye) || 0;
+    var topBorc = 0, topAlacak = 0, topHareket = 0, topHareketAdet = 0;
+    eslesen.forEach(function (cb) {
+      var b = Number(cb.guncelBakiye) || 0;
       if (b > 0) topBorc += b;
       else if (b < 0) topAlacak += Math.abs(b);
+      topHareket += cb.hareket;
+      topHareketAdet += cb.hareketAdet;
     });
     var netB = topBorc - topAlacak;
     var yon = isYonetici();
+    var lim = ui.cariLimit || 50;
+    var gosterilen = eslesen.slice(0, lim);
+    var kalan = eslesen.length - gosterilen.length;
 
-    var ozetBar =
+    var legacyBanner = (yon && legacySay > 0)
+      ? '<div class="bakiye-canli-kart" style="background:#fff8ec; border-color:#f0c9a3; margin-bottom:8px;">' +
+          '<span style="color:#7c3a00; font-size:12.5px;"><strong>' + legacySay + '</strong> caride henüz Bakiye Kayıtlarına aktarılmamış eski bakiye var. Geriye dönük <strong>Cari Devir</strong> kaydına dönüştürerek sol ve sağ toplamları birebir eşitleyin.</span>' +
+          '<button type="button" class="aksiyon-btn koyu" id="cariLegacyAktarBtn" style="padding:5px 11px; font-size:12px;">Bakiye Kayıtlarına Aktar</button>' +
+        '</div>'
+      : '';
+
+    var ozetBar = legacyBanner +
       '<div class="sonuc-ozet-bar">' +
         '<div class="ozet-bar-ust">' +
           '<div class="ozet-bar-rakamlar">' +
             '<span>' + eslesen.length + (eslesen.length !== tumu.length ? ' / ' + tumu.length : '') + ' müşteri</span>' +
-            '<span class="arama-kalem-rozet" style="border-color:#f0c9a3; color:#9c4a00; background:#fff4ec;">Borç Toplamı: ' + paraFormat(topBorc) + '</span>' +
-            '<span class="arama-kalem-rozet gelir">Alacak Toplamı: ' + paraFormat(topAlacak) + '</span>' +
-            '<span class="arama-kalem-rozet genel-toplam">NET: ' + paraFormat(netB) + '</span>' +
+            '<span class="arama-kalem-rozet" style="border-color:#f0c9a3; color:#9c4a00; background:#fff4ec;">Borç: ' + paraFormat(topBorc) + '</span>' +
+            '<span class="arama-kalem-rozet gelir">Alacak: ' + paraFormat(topAlacak) + '</span>' +
+            '<span class="arama-kalem-rozet genel-toplam">GÜNCEL NET: ' + paraFormat(netB) + '</span>' +
+            (topHareketAdet > 0 ? '<span class="cari-baz-bilgi">İşlemler (' + topHareketAdet + '): <strong>' + esc(cariDeltaMetin(topHareket)) + '</strong></span>' : '') +
           '</div>' +
-          (data.yetkiAyar.cariGuncelleme ? '<span style="font-size:12px; color:#47627e;">Son Güncelleme: <strong>' + esc(data.yetkiAyar.cariGuncelleme) + '</strong></span>' : '') +
+          '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">' +
+            (hareketliToplam > 0 ? '<button type="button" id="cariHareketFiltreBtn" class="aksiyon-btn cari-filtre-btn' + (ui.cariSadeceHareketli ? ' aktif' : '') + '" style="padding:3px 9px; font-size:11.5px;">' + (ui.cariSadeceHareketli ? 'Hareket Olanlar (' + hareketliToplam + ') ✓' : 'Hareket Olanlar (' + hareketliToplam + ')') + '</button>' : '') +
+            (data.yetkiAyar.cariGuncelleme ? '<span class="cari-baz-bilgi">Son Yükleme: <strong>' + esc(data.yetkiAyar.cariGuncelleme) + '</strong></span>' : '') +
+          '</div>' +
         '</div>' +
       '</div>';
 
@@ -2971,38 +4584,61 @@ import './client-bridge.ts';
       '</div>';
     }
 
-    var rows = eslesen.map(function (c, i) {
-      var origIdx = tumu.indexOf(c);
-      var bi = cariBakiyeBilgi(c.bakiye);
+    var rows = gosterilen.map(function (cb, i) {
+      var bi = cariBakiyeBilgi(cb.guncelBakiye);
+      var altParts = [];
+      if (Math.abs(cb.listeBakiye) > 0.004) altParts.push('Devir: ' + paraFormat(cb.listeBakiye));
+      if (cb.hareketAdet > 0) altParts.push('İşlem: ' + cariDeltaMetin(cb.hareket) + ' (' + cb.hareketAdet + ')');
+      var altTxt = altParts.length > 1
+        ? '<div class="cari-alt-bilgi">' + esc(altParts.join(' · ')) + '</div>'
+        : '';
       return '<tr>' +
         '<td style="width:48px; color:#54708f; font-size:12.5px;">' + (i + 1) + '</td>' +
-        '<td><strong>' + esc(c.ad) + '</strong>' + (c.not ? '<div style="font-size:11.5px; color:#54708f; margin-top:2px;">' + esc(c.not) + '</div>' : '') + '</td>' +
-        '<td style="text-align:right; white-space:nowrap;"><span class="ac-bakiye-pill ' + bi.cls + '" style="font-size:13px; padding:3px 9px;">' + esc(bi.metin) + '</span></td>' +
+        '<td><strong>' + esc(cb.ad) + '</strong>' + (cb.not ? '<div style="font-size:11.5px; color:#54708f; margin-top:2px;">' + esc(cb.not) + '</div>' : '') + '</td>' +
+        '<td style="text-align:right; white-space:nowrap;"><span class="ac-bakiye-pill ' + bi.cls + '" style="font-size:13px; padding:3px 9px;">' + esc(bi.metin) + '</span>' + altTxt + '</td>' +
         '<td style="text-align:right; white-space:nowrap;">' +
-          '<button type="button" class="aksiyon-btn" style="padding:4px 9px; font-size:12px;" data-cari-islem="' + esc(c.ad) + '">İşlem Yap</button>' +
-          (yon ? ' <button type="button" class="islem-btn sil-btn" data-cari-sil="' + origIdx + '" title="Listeden Kaldır">Sil</button>' : '') +
+          '<button type="button" class="aksiyon-btn" style="padding:4px 9px; font-size:12px;" data-cari-ekstre="' + esc(cb.ad) + '">Ekstre</button> ' +
+          '<button type="button" class="aksiyon-btn" style="padding:4px 9px; font-size:12px;" data-cari-islem="' + esc(cb.ad) + '">İşlem Yap</button>' +
+          (yon ? ' <button type="button" class="islem-btn sil-btn" data-cari-sil="' + cb.origIdx + '" title="Listeden Kaldır">Sil</button>' : '') +
         '</td>' +
       '</tr>';
     }).join('');
 
-    var mob = eslesen.map(function (c) {
-      var origIdx = tumu.indexOf(c);
-      var bi = cariBakiyeBilgi(c.bakiye);
+    var mob = gosterilen.map(function (cb) {
+      var bi = cariBakiyeBilgi(cb.guncelBakiye);
+      var altParts = [];
+      if (Math.abs(cb.listeBakiye) > 0.004) altParts.push('Devir: ' + paraFormat(cb.listeBakiye));
+      if (cb.hareketAdet > 0) altParts.push('İşlem: ' + cariDeltaMetin(cb.hareket));
+      var altTxt = altParts.length > 1
+        ? '<div class="cari-alt-bilgi" style="text-align:right;">' + esc(altParts.join(' · ')) + '</div>'
+        : '';
       return '<div class="mobil-kart">' +
         '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">' +
-          '<div><strong>' + esc(c.ad) + '</strong>' + (c.not ? '<div style="font-size:11.5px; color:#54708f; margin-top:2px;">' + esc(c.not) + '</div>' : '') + '</div>' +
-          '<span class="ac-bakiye-pill ' + bi.cls + '" style="font-size:12.5px;">' + esc(bi.metin) + '</span>' +
+          '<div><strong>' + esc(cb.ad) + '</strong>' + (cb.not ? '<div style="font-size:11.5px; color:#54708f; margin-top:2px;">' + esc(cb.not) + '</div>' : '') + '</div>' +
+          '<div style="text-align:right;"><span class="ac-bakiye-pill ' + bi.cls + '" style="font-size:12.5px;">' + esc(bi.metin) + '</span>' + altTxt + '</div>' +
         '</div>' +
         '<div style="display:flex; justify-content:flex-end; gap:6px; margin-top:8px; padding-top:7px; border-top:1px dashed #d6e4f2;">' +
-          '<button type="button" class="aksiyon-btn" style="padding:4px 10px; font-size:12px;" data-cari-islem="' + esc(c.ad) + '">İşlem Yap</button>' +
-          (yon ? '<button type="button" class="islem-btn sil-btn" data-cari-sil="' + origIdx + '">Sil</button>' : '') +
+          '<button type="button" class="aksiyon-btn" style="padding:4px 10px; font-size:12px;" data-cari-ekstre="' + esc(cb.ad) + '">Ekstre</button>' +
+          '<button type="button" class="aksiyon-btn" style="padding:4px 10px; font-size:12px;" data-cari-islem="' + esc(cb.ad) + '">İşlem Yap</button>' +
+          (yon ? '<button type="button" class="islem-btn sil-btn" data-cari-sil="' + cb.origIdx + '">Sil</button>' : '') +
         '</div>' +
       '</div>';
     }).join('');
 
+    var dahaBar = kalan > 0
+      ? '<div class="daha-fazla-bar">' +
+          '<span class="daha-fazla-bilgi">İlk <strong>' + gosterilen.length + '</strong> / <strong>' + eslesen.length + '</strong> müşteri gösteriliyor.</span>' +
+          '<div class="daha-fazla-butonlar">' +
+            '<button type="button" class="aksiyon-btn koyu" data-cari-daha="50">Devamını Göster (+' + Math.min(50, kalan) + ')</button>' +
+            (kalan > 50 ? '<button type="button" class="aksiyon-btn" data-cari-daha="tumu">Tümünü Göster (' + kalan + ')</button>' : '') +
+          '</div>' +
+        '</div>'
+      : '';
+
     return ozetBar +
-      '<div class="tablo-sarmal"><table><thead><tr><th style="width:48px;">#</th><th>Müşteri / Cari Adı</th><th style="text-align:right; width:190px;">Listedeki Bakiye</th><th style="text-align:right; width:165px;">İşlem</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<div class="mobil-liste">' + mob + '</div>';
+      '<div class="tablo-sarmal"><table><thead><tr><th style="width:48px;">#</th><th>Müşteri / Cari Adı</th><th style="text-align:right; width:215px;">Güncel Bakiye</th><th style="text-align:right; width:215px;">İşlem</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="mobil-liste">' + mob + '</div>' +
+      dahaBar;
   }
 
   function renderCariListesi() {
@@ -3010,8 +4646,8 @@ import './client-bridge.ts';
     var hasList = cariListesi().length > 0;
     return '<div class="filtre-panel">' +
       '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">' +
-        '<div><div class="form-etiket" style="margin:0;">Excel Müşteri Bakiye Listesi</div>' +
-        '<div style="font-size:12px; color:#47627e; margin-top:2px;">Buradaki müşteri isimleri tüm kullanıcılarda 3 harf yazılınca öneri olarak çıkar ve bakiye bilgisini gösterir.</div></div>' +
+        '<div><div class="form-etiket" style="margin:0;">Müşteri Bakiye Listesi</div>' +
+        '<div style="font-size:12px; color:#47627e; margin-top:2px;">Buradan veya Excel ile girilen borç/alacak bakiyeleri geriye dönük <strong>Cari Devir</strong> kaydı olarak Bakiye İşlemlerine düşer; listedeki rakam ve işlem toplamı her zaman birebir aynı kalır.</div></div>' +
         (yon ? (
           '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">' +
             '<label class="aksiyon-btn koyu" style="padding:6px 12px; font-size:12.5px; cursor:pointer;">Excel / CSV Yükle (.xlsx/.xls/.csv)<input type="file" id="cariExcelInp" accept=".xlsx,.xls,.csv,.txt" style="display:none;"></label>' +
@@ -3026,7 +4662,7 @@ import './client-bridge.ts';
       '</div>' +
       (yon ? (
         '<div class="filtre-satiri" style="padding-top:8px; border-top:1px dashed #d1e2f2;">' +
-          '<div class="filtre-alan" style="flex:2 1 200px;"><label>Hızlı Müşteri Ekle</label><input type="text" id="cariYeniAd" placeholder="Örn: Yılmaz Tekstil Ltd."></div>' +
+          '<div class="filtre-alan" style="flex:2 1 200px;"><label>Hızlı Müşteri Ekle / Güncelle</label><input type="text" id="cariYeniAd" placeholder="Örn: Yılmaz Tekstil Ltd."></div>' +
           '<div class="filtre-alan" style="flex:1 1 130px;"><label>Bakiye (- ise Alacak)</label><input type="text" id="cariYeniBakiye" inputmode="decimal" placeholder="Örn: 12500"></div>' +
           '<div class="filtre-alan" style="flex:1 1 140px;"><label>Not / Telefon (Opsiyonel)</label><input type="text" id="cariYeniNot" placeholder="Not..."></div>' +
           '<button type="button" class="aksiyon-btn koyu" id="cariYeniEkleBtn">+ Listeye Ekle</button>' +
@@ -3177,7 +4813,7 @@ import './client-bridge.ts';
   }
   function closeModal(fromPop) {
     document.getElementById('modalContainer').innerHTML = '';
-    document.body.classList.remove('makbuz-acik', 'yazdir-a4', 'yazdir-80mm', 'yazdir-58mm');
+    document.body.classList.remove('makbuz-acik', 'yazdir-a4', 'yazdir-rapor-a4', 'yazdir-80mm', 'yazdir-58mm');
     setPrintPageRule('');
     if (_modalPushed) {
       _modalPushed = false;
@@ -3711,7 +5347,8 @@ import './client-bridge.ts';
     var k = bulKayit(id);
     if (!k) return;
     var adL = k.ad.toLocaleLowerCase('tr');
-    var baslik = (adL.indexOf('tahsilat') !== -1 || k.tur === 'gelir') ? 'TAHSİLAT MAKBUZU'
+    var baslik = k.ad === 'Kasa Kapanış' ? 'KASA KAPANIŞ NOTU'
+      : (adL.indexOf('tahsilat') !== -1 || k.tur === 'gelir') ? 'TAHSİLAT MAKBUZU'
       : (adL.indexOf('ödeme') !== -1 || adL.indexOf('gider') !== -1 || k.tur === 'gider' || k.tur === 'odeme') ? 'TEDİYE MAKBUZU'
       : k.tur === 'transfer' ? 'TRANSFER MAKBUZU' : 'İŞLEM MAKBUZU';
     var bankaM = k.hedefBanka ? (k.banka + ' ➔ ' + k.hedefBanka) : (k.banka || '-');
@@ -4880,10 +6517,14 @@ import './client-bridge.ts';
       document.getElementById('modVarsayilanBtn').onclick = function () {
         var keepCari = data.yetkiAyar && Array.isArray(data.yetkiAyar.cariListesi) ? data.yetkiAyar.cariListesi : [];
         var keepCariGun = data.yetkiAyar && data.yetkiAyar.cariGuncelleme ? data.yetkiAyar.cariGuncelleme : null;
+        var keepCariBazTs = data.yetkiAyar && data.yetkiAyar.cariBazTs ? data.yetkiAyar.cariBazTs : null;
+        var keepCariBazTarih = data.yetkiAyar && data.yetkiAyar.cariBazTarih ? data.yetkiAyar.cariBazTarih : null;
         var keepSilinen = data.yetkiAyar && data.yetkiAyar.silinenKasalar ? data.yetkiAyar.silinenKasalar : {};
         data.yetkiAyar = defaultYetkiAyar();
         data.yetkiAyar.cariListesi = keepCari;
         data.yetkiAyar.cariGuncelleme = keepCariGun;
+        data.yetkiAyar.cariBazTs = keepCariBazTs;
+        data.yetkiAyar.cariBazTarih = keepCariBazTarih;
         data.yetkiAyar.silinenKasalar = keepSilinen;
         data.kullanicilar.forEach(function (u) {
           if (u.rol === 'saha') { u.aramaYetki = true; u.bakiyeYetki = true; delete u.ozelOps; }
@@ -5115,6 +6756,7 @@ import './client-bridge.ts';
       document.querySelectorAll('[data-op]').forEach(function (b) {
         b.onclick = function () { ui.opId = b.getAttribute('data-op'); ui.bakiyeDuzeltKesinti = ''; ui.hata = ''; render(); };
       });
+      bindKasaKapanisEvents();
 
       function guncelleBakiyeDuzeltPanel() {
         var panel = document.getElementById('bakiyeDuzeltPanel');
@@ -5560,40 +7202,35 @@ import './client-bridge.ts';
         else { ui.aramaDonem = 'tumu'; ui.aramaKelime = ''; ui.aramaBas = ''; ui.aramaBit = ''; ui.aramaTur = ''; ui.aramaKasa = 'hepsi'; ui.aramaKutu = 'hepsi'; ui.aramaOzetAcik = false; ui.aramaLimit = SAYFA_BOYUTU; }
         render();
       };
-
-      var csvIn = document.getElementById('csvYukleInp');
-      if (csvIn) csvIn.onchange = function (ev) {
-        var f = ev.target.files[0]; if (!f) return;
-        var r = new FileReader();
-        r.onload = function (res) {
-          var lines = String(res.target.result || '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(function (l) { return l.trim(); });
-          var say = 0, kul = aktifKul(), hkCsv = islemHedefKasa(), kId = (hkCsv && hkCsv.id !== '__none__') ? hkCsv.id : anaKasa().id;
-          lines.forEach(function (l, idx) {
-            if (idx === 0 && /tarih|açıklama|tutar/i.test(l)) return;
-            var cols = l.split(l.indexOf(';') !== -1 ? ';' : ',').map(function (c) { return c.replace(/^"|"$/g, '').trim(); });
-            if (cols.length < 3) return;
-            var raw = cols[2].replace(/\s|₺|TL/gi, '');
-            var neg = raw.indexOf('-') === 0;
-            var numStr = raw.replace(/^-/, '');
-            if (numStr.indexOf(',') !== -1 && numStr.indexOf('.') !== -1) numStr = numStr.replace(/\./g, '').replace(',', '.');
-            else if (numStr.indexOf(',') !== -1) numStr = numStr.replace(',', '.');
-            else if (!/^\d+(\.\d{1,2})?$/.test(numStr)) numStr = numStr.replace(/\./g, '');
-            var amt = parseFloat(numStr) || 0;
-            var tStr = (cols[3] || '').toLocaleLowerCase('tr');
-            var ad = (tStr.indexOf('borç') !== -1 || tStr.indexOf('borc') !== -1 || neg) ? 'Borç Ekle' : 'Alacak Ekle';
-            if (amt > 0) {
-              data.kayitlar.unshift({ id: Date.now() + idx, kasaId: kId, tarih: cols[0] || bugunIso(), tur: 'bakiye', ad: ad, aciklama: cols[1] || '-', tutar: amt, fotolar: [], kutular: { s: false, m: false, k: false }, olusturanId: kul.id, olusturanAd: kul.ad });
-              say++;
-            }
-          });
-          save(); guncelleSonuc(); toast(say + ' adet bakiye kaydı eklendi.');
-        };
-        r.readAsText(f, 'UTF-8'); ev.target.value = '';
+      var abExcelBtn = document.getElementById('abExcelBtn');
+      if (abExcelBtn) abExcelBtn.onclick = kayitlarExcelIndir;
+      var abPrintBtn = document.getElementById('abPrintBtn');
+      if (abPrintBtn) abPrintBtn.onclick = kayitlarA4YazdirAc;
+      var abBazBtn = document.getElementById('abBazSonrasiBtn');
+      if (abBazBtn) abBazBtn.onclick = function () {
+        ui.bakiyeSadeceBazSonrasi = !ui.bakiyeSadeceBazSonrasi;
+        ui.bakiyeLimit = SAYFA_BOYUTU;
+        render();
       };
+      var abBakEx = document.getElementById('abBakiyeExcelBtn');
+      if (abBakEx) abBakEx.onclick = bakiyeExcelModalAc;
     }
 
     if (ui.sekme === 'cari') {
       function bindCariSatirEvents() {
+        document.querySelectorAll('[data-cari-ekstre]').forEach(function (b) {
+          b.onclick = function () {
+            var ad = b.getAttribute('data-cari-ekstre') || '';
+            ui.bakiyeKelime = ad;
+            ui.bakiyeBas = '';
+            ui.bakiyeBit = '';
+            ui.bakiyeTur = '';
+            ui.bakiyeSadeceBazSonrasi = false;
+            ui.bakiyeLimit = SAYFA_BOYUTU;
+            ui.sekme = 'bakiye';
+            render();
+          };
+        });
         document.querySelectorAll('[data-cari-islem]').forEach(function (b) {
           b.onclick = function () {
             var ad = b.getAttribute('data-cari-islem') || '';
@@ -5618,6 +7255,41 @@ import './client-bridge.ts';
             }
           };
         });
+        var hfb = document.getElementById('cariHareketFiltreBtn');
+        if (hfb) hfb.onclick = function () {
+          ui.cariSadeceHareketli = !ui.cariSadeceHareketli;
+          ui.cariLimit = 50;
+          guncelleCariSonuc();
+        };
+        document.querySelectorAll('[data-cari-daha]').forEach(function (b) {
+          b.onclick = function () {
+            var mode = b.getAttribute('data-cari-daha');
+            ui.cariLimit = mode === 'tumu' ? 100000 : ((ui.cariLimit || 50) + 50);
+            guncelleCariSonuc();
+          };
+        });
+        var legacyBtn = document.getElementById('cariLegacyAktarBtn');
+        if (legacyBtn) legacyBtn.onclick = function () {
+          var liste = cariListesi();
+          var aktarilacak = [];
+          for (var i = 0; i < liste.length; i++) {
+            var b = Number(liste[i].bakiye) || 0;
+            if (Math.abs(b) > 0.004) {
+              aktarilacak.push({ ad: liste[i].ad, tutar: b, not: liste[i].not || '' });
+            }
+          }
+          if (!aktarilacak.length) return;
+          var res = cariDevirYazToplu(aktarilacak, 'ekle');
+          data.yetkiAyar.cariListesi = liste.map(function (c) {
+            return { ad: c.ad, bakiye: 0, not: c.not || '' };
+          });
+          data.yetkiAyar.cariBazTs = null;
+          data.yetkiAyar.cariBazTarih = null;
+          ui.bakiyeSadeceBazSonrasi = false;
+          save();
+          render();
+          toast(res.eklenen + ' adet geriye dönük Cari Devir kaydı Bakiye İşlemlerine aktarıldı.');
+        };
       }
       function guncelleCariSonuc() {
         var alan = document.getElementById('cariSonucAlan');
@@ -5630,6 +7302,7 @@ import './client-bridge.ts';
 
       baglaAutocomplete('cariAraInp', 'cariAraAc', cariListesi().map(function (c) { return c.ad; }), function (val) {
         ui.cariKelime = val;
+        ui.cariLimit = 50;
         guncelleCariSonuc();
       }, function () { guncelleCariSonuc(); }, { renderItem: cariOneriItemHtml });
 
@@ -5644,13 +7317,51 @@ import './client-bridge.ts';
             toast('Dosyada geçerli müşteri adı ve bakiye satırı bulunamadı.');
             return;
           }
-          var d = new Date();
-          var gTxt = tarihTr(bugunIso()) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-          data.yetkiAyar.cariListesi = items;
-          data.yetkiAyar.cariGuncelleme = gTxt;
-          save();
-          render();
-          toast(items.length + ' müşteri bakiye listesine yüklendi.');
+          function uygulaCariExcel(mod) {
+            var d = new Date();
+            var gTxt = tarihTr(bugunIso()) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+            var devirGirisleri = items.map(function (it) {
+              return { ad: it.ad, tutar: Number(it.bakiye) || 0, not: it.not ? String(it.not).trim() : '' };
+            });
+            var res = cariDevirYazToplu(devirGirisleri, mod);
+            data.yetkiAyar.cariListesi = items.map(function (it) {
+              return { ad: it.ad, bakiye: 0, not: it.not ? String(it.not).trim() : '' };
+            });
+            data.yetkiAyar.cariGuncelleme = gTxt;
+            data.yetkiAyar.cariBazTs = null;
+            data.yetkiAyar.cariBazTarih = null;
+            ui.bakiyeSadeceBazSonrasi = false;
+            ui.cariSadeceHareketli = false;
+            ui.cariLimit = 50;
+            save();
+            render();
+            toast(items.length + ' cari yüklendi · ' + res.eklenen + ' geriye dönük Cari Devir kaydı işlendi.');
+          }
+
+          var hMap = cariHareketHaritasi();
+          var cakisanSay = 0;
+          for (var i = 0; i < items.length; i++) {
+            var h = hMap[normCariKey(items[i].ad)];
+            if (h && h.islemAdet > 0) cakisanSay++;
+          }
+          if (!cakisanSay) {
+            uygulaCariExcel('ekle');
+            return;
+          }
+          showModal(
+            '<div class="modal-ust"><h3>Cari Excel Aktarım Yöntemi</h3><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
+            '<div class="modal-govde">' +
+              '<p style="margin:0 0 10px; font-size:13px; color:#24405c;">Yüklediğiniz listedeki <strong>' + cakisanSay + '</strong> caride zaten kayıtlı işlem bulunuyor. Geriye dönük <strong>Cari Devir</strong> kayıtları nasıl oluşturulsun?</p>' +
+              '<div style="display:flex; flex-direction:column; gap:8px;">' +
+                '<button type="button" class="aksiyon-btn koyu" id="cxEkleBtn" style="padding:10px; text-align:left;"><strong>Mevcut İşlemlere Ekle (Önerilen)</strong><div style="font-size:11.5px; font-weight:400; opacity:0.9; margin-top:2px;">Excel bakiyesini geriye dönük Cari Devir olarak ekler (Mevcut İşlemler + Excel = Güncel Bakiye).</div></button>' +
+                '<button type="button" class="aksiyon-btn" id="cxEsitleBtn" style="padding:10px; text-align:left;"><strong>Excel Bakiyesine Eşitle</strong><div style="font-size:11.5px; font-weight:400; color:#47627e; margin-top:2px;">Geriye dönük düzeltme kaydı ekleyerek toplam bakiyeyi tam olarak Excel rakamına eşitler.</div></button>' +
+              '</div>' +
+            '</div>',
+            true
+          );
+          var mK = document.getElementById('mKapat'); if (mK) mK.onclick = closeModal;
+          document.getElementById('cxEkleBtn').onclick = function () { closeModal(); uygulaCariExcel('ekle'); };
+          document.getElementById('cxEsitleBtn').onclick = function () { closeModal(); uygulaCariExcel('esitle'); };
         }).catch(function (err) {
           toast('Excel okunamadı: ' + (err && err.message ? err.message : 'Geçersiz dosya'));
         });
@@ -5664,17 +7375,20 @@ import './client-bridge.ts';
         if (!ad) { toast('Lütfen müşteri adı yazın.'); return; }
         if (isNaN(bak)) bak = 0;
         var mevcut = cariListesi();
-        var normAd = ad.toLocaleLowerCase('tr');
-        var idx = mevcut.findIndex(function (c) { return c.ad.toLocaleLowerCase('tr') === normAd; });
-        var yeniKayit = { ad: ad, bakiye: Number(bak.toFixed(2)), not: notVal };
+        var normAd = normCariKey(ad);
+        var idx = mevcut.findIndex(function (c) { return normCariKey(c.ad) === normAd; });
+        var yeniKayit = { ad: ad, bakiye: 0, not: notVal };
         if (idx !== -1) mevcut[idx] = yeniKayit;
         else mevcut.unshift(yeniKayit);
-        var d = new Date();
         data.yetkiAyar.cariListesi = mevcut;
+        cariDevirYazToplu([{ ad: ad, tutar: bak, not: notVal }], 'ekle');
+        var d = new Date();
         data.yetkiAyar.cariGuncelleme = tarihTr(bugunIso()) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
         save();
         render();
-        toast(idx !== -1 ? (ad + ' bakiyesi güncellendi.') : (ad + ' listeye eklendi.'));
+        var cbSon = cariCanliBilgi(yeniKayit);
+        var biSon = cariBakiyeBilgi(cbSon.guncelBakiye);
+        toast(ad + ' için geriye dönük bakiye işlendi · Güncel: ' + biSon.metin);
       };
 
       var ctl = document.getElementById('cariTemizleListeBtn');
@@ -5682,6 +7396,9 @@ import './client-bridge.ts';
         showConfirm('Cari Listesini Temizle', 'Yüklenen Excel müşteri bakiye listesi tamamen temizlensin mi?', 'Temizle', function () {
           data.yetkiAyar.cariListesi = [];
           data.yetkiAyar.cariGuncelleme = null;
+          data.yetkiAyar.cariBazTs = null;
+          data.yetkiAyar.cariBazTarih = null;
+          ui.cariSadeceHareketli = false;
           save();
           render();
           toast('Cari listesi temizlendi.');

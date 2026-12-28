@@ -184,13 +184,9 @@ export function calculateRegisterSummary(
     if (impact > 0) cashIn += impact;
     else if (impact < 0) cashOut += Math.abs(impact);
 
-    if (e.name === 'Visa Tahsilat' || e.name === 'Mail Order Tahsilat') {
+    if (e.name === 'Visa Tahsilat') {
       visaIn += t;
-    } else if (
-      e.name === 'Visa Ödeme' ||
-      e.name === 'Mail Order Ödeme' ||
-      e.name === 'Visa Gider'
-    ) {
+    } else if (e.name === 'Visa Ödeme' || e.name === 'Visa Gider') {
       visaOut += t;
     }
 

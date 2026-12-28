@@ -24,6 +24,8 @@ export interface CariListItem {
   ad: string;
   bakiye: number;
   not?: string;
+  bazTs?: number | null;
+  bazTarih?: string | null;
 }
 
 export interface YetkiAyar {
@@ -35,6 +37,8 @@ export interface YetkiAyar {
   kisiYetki?: Record<string, KisiYetki>;
   cariListesi?: CariListItem[];
   cariGuncelleme?: string | null;
+  cariBazTs?: number | null;
+  cariBazTarih?: string | null;
   isCustomerOrg?: boolean;
   supportAccessExpiresAt?: number | null;
   supportAccessGrantedBy?: string | null;

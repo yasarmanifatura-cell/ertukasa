@@ -894,7 +894,8 @@ app.delete(
 async function startServer() {
   await ensureDbConnection();
   const port = Number(process.env['PORT']) || 3000;
-  if (process.env['NODE_ENV'] !== 'production') {
+  const isProduction = process.env['NODE_ENV'] === 'production' || Boolean(process.env['RENDER']);
+  if (!isProduction) {
     const { createServer } = await import('vite');
     const vite = await createServer({
       server: { middlewareMode: true },
