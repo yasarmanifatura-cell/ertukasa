@@ -766,8 +766,7 @@
   td { padding: 9px 10px; font-size: 14px; border-bottom: 1px solid #9fbcd9; vertical-align: middle; color: #0e2239; }
   tr:last-child td { border-bottom: none; }
   tr:hover td { background: #f7fbff; }
-  tr.islendi-satir td { background-color: #f3f6fa !important; color: #8699ad; }
-  tr.islendi-satir .aciklama-metin { text-decoration: line-through; }
+  tr.islendi-satir td { background-color: #f6f9fc; }
 
   .acan-rozet { display: inline-block; background: #f2f7fd; color: #36506b; border: 1px solid #c9ddf0; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; margin-right: 5px; }
   .banka-rozet { display: inline-block; background: #eef5fd; color: #1558a8; border: 1px solid #bed7f0; font-size: 11.5px; font-weight: 600; padding: 2px 6px; border-radius: 4px; margin-right: 5px; }
@@ -800,6 +799,20 @@
   .kutu-mavi.secili { background: #1565c0; color: #fff; }
   .kutu-kirmizi { border: 2px solid #c02925; color: #c02925; }
   .kutu-kirmizi.secili { background: #c02925; color: #fff; }
+  .kutu-secim-grup { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .kutu-secim-chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px;
+    border: 1px solid #bfd3e7; border-radius: 6px; background: #fff;
+    font-size: 12.5px; font-weight: 600; color: #0e2239; cursor: pointer; user-select: none;
+    transition: background-color 0.12s, border-color 0.12s;
+  }
+  .kutu-secim-chip:hover { background: #f2f7fd; border-color: #8bb7e3; }
+  .kutu-secim-chip.aktif { background: #eef5fd; border-color: #1565c0; }
+  .kutu-secim-chip input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: #1565c0; cursor: pointer; }
+  .kutu-renk-nokta { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+  .kutu-renk-nokta.s { background: #2b3f54; }
+  .kutu-renk-nokta.m { background: #1565c0; }
+  .kutu-renk-nokta.k { background: #c02925; }
 
   .kayit-satir { cursor: pointer; }
   .kayit-satir.secili-satir td { background: #eaf3fd !important; }
@@ -818,7 +831,7 @@
   .mobil-kart.secili-kart { border-color: #1565c0; background: #f5faff; box-shadow: 0 2px 8px rgba(21,101,192,0.12); }
   .mobil-kart-aksiyon { display: none; justify-content: flex-end; align-items: center; border-top: 1px dashed #c7daed; padding-top: 7px; margin-top: 7px; }
   .mobil-kart.secili-kart .mobil-kart-aksiyon { display: flex; }
-  .mobil-kart.islendi-satir { background: #f3f6fa; opacity: 0.85; }
+  .mobil-kart.islendi-satir { background: #f6f9fc; }
 
   /* Filtre & Arama & Bakiye */
   .filtre-panel { background: #ffffff; border: 1px solid #c7daed; padding: 12px; border-radius: 8px; margin-bottom: 10px; }

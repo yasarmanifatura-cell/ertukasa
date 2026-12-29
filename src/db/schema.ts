@@ -28,6 +28,12 @@ export interface CariListItem {
   bazTarih?: string | null;
 }
 
+export interface KutuGorunurluk {
+  s: boolean;
+  m: boolean;
+  k: boolean;
+}
+
 export interface YetkiAyar {
   yoneticiArama: boolean;
   yoneticiBakiye: boolean;
@@ -39,6 +45,8 @@ export interface YetkiAyar {
   cariGuncelleme?: string | null;
   cariBazTs?: number | null;
   cariBazTarih?: string | null;
+  kutuGorunurluk?: KutuGorunurluk;
+  sonKutuGorunurluk?: KutuGorunurluk;
   isCustomerOrg?: boolean;
   supportAccessExpiresAt?: number | null;
   supportAccessGrantedBy?: string | null;

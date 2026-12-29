@@ -278,6 +278,17 @@ function sanitizeYetki(raw?: Partial<YetkiAyar> | null): YetkiAyar {
     typeof raw?.supportAccessGrantedBy === 'string' && raw.supportAccessGrantedBy.trim()
       ? raw.supportAccessGrantedBy.trim().slice(0, 80)
       : null;
+  const sanitizeKutuGorunurluk = (val: unknown) => {
+    if (!val || typeof val !== 'object') return undefined;
+    const obj = val as Record<string, unknown>;
+    return {
+      s: Boolean(obj['s']),
+      m: Boolean(obj['m']),
+      k: Boolean(obj['k']),
+    };
+  };
+  const kutuGorunurluk = sanitizeKutuGorunurluk(raw?.kutuGorunurluk);
+  const sonKutuGorunurluk = sanitizeKutuGorunurluk(raw?.sonKutuGorunurluk);
   return {
     yoneticiArama: raw?.yoneticiArama !== false,
     yoneticiBakiye: raw?.yoneticiBakiye !== false,
@@ -289,6 +300,8 @@ function sanitizeYetki(raw?: Partial<YetkiAyar> | null): YetkiAyar {
     cariGuncelleme,
     cariBazTs,
     cariBazTarih,
+    ...(kutuGorunurluk ? { kutuGorunurluk } : {}),
+    ...(sonKutuGorunurluk ? { sonKutuGorunurluk } : {}),
     isCustomerOrg: Boolean(raw?.isCustomerOrg),
     supportAccessExpiresAt: expVal,
     supportAccessGrantedBy: grantedBy,

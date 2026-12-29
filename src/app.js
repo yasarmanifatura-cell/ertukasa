@@ -224,6 +224,19 @@ import './client-bridge.ts';
     ya.cariGuncelleme = ya.cariGuncelleme ? String(ya.cariGuncelleme) : null;
     ya.cariBazTs = (typeof ya.cariBazTs === 'number' && isFinite(ya.cariBazTs) && ya.cariBazTs > 0) ? Math.floor(ya.cariBazTs) : null;
     ya.cariBazTarih = (typeof ya.cariBazTarih === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ya.cariBazTarih.trim())) ? ya.cariBazTarih.trim() : null;
+    if (ya.kutuGorunurluk && typeof ya.kutuGorunurluk === 'object') {
+      ya.kutuGorunurluk = { s: Boolean(ya.kutuGorunurluk.s), m: Boolean(ya.kutuGorunurluk.m), k: Boolean(ya.kutuGorunurluk.k) };
+    } else {
+      ya.kutuGorunurluk = { s: p.kutuSayisi >= 1, m: p.kutuSayisi >= 2, k: p.kutuSayisi >= 3 };
+    }
+    if (ya.sonKutuGorunurluk && typeof ya.sonKutuGorunurluk === 'object') {
+      ya.sonKutuGorunurluk = { s: Boolean(ya.sonKutuGorunurluk.s), m: Boolean(ya.sonKutuGorunurluk.m), k: Boolean(ya.sonKutuGorunurluk.k) };
+    } else {
+      var sk = p.sonKutuSayisi || 3;
+      ya.sonKutuGorunurluk = { s: sk >= 1, m: sk >= 2, k: sk >= 3 };
+    }
+    p.kutuSayisi = (ya.kutuGorunurluk.s ? 1 : 0) + (ya.kutuGorunurluk.m ? 1 : 0) + (ya.kutuGorunurluk.k ? 1 : 0);
+    p.kutuGoster = p.kutuSayisi > 0;
     p.yetkiAyar = ya;
     cariCacheRev++;
     (p.kullanicilar || []).forEach(function (u) {
@@ -1200,7 +1213,53 @@ import './client-bridge.ts';
     data.yetkiAyar.kisiYetki = data.yetkiAyar.kisiYetki || {};
     data.yetkiAyar.kisiYetki[u.id] = Object.assign({}, data.yetkiAyar.kisiYetki[u.id] || {}, patch || {});
   }
-  function kutuAdet() { return Math.max(0, Math.min(3, Number(data.kutuSayisi) || 0)); }
+  function kutuGorunurluk() {
+    var ya = data.yetkiAyar || {};
+    if (ya.kutuGorunurluk && typeof ya.kutuGorunurluk === 'object') {
+      return { s: Boolean(ya.kutuGorunurluk.s), m: Boolean(ya.kutuGorunurluk.m), k: Boolean(ya.kutuGorunurluk.k) };
+    }
+    var n = Math.max(0, Math.min(3, Number(data.kutuSayisi) || 0));
+    return { s: n >= 1, m: n >= 2, k: n >= 3 };
+  }
+  function kutuAdet() {
+    var g = kutuGorunurluk();
+    return (g.s ? 1 : 0) + (g.m ? 1 : 0) + (g.k ? 1 : 0);
+  }
+  function kutuGorunurlukAyarla(next) {
+    data.yetkiAyar = data.yetkiAyar || defaultYetkiAyar();
+    var g = { s: Boolean(next && next.s), m: Boolean(next && next.m), k: Boolean(next && next.k) };
+    data.yetkiAyar.kutuGorunurluk = g;
+    var say = (g.s ? 1 : 0) + (g.m ? 1 : 0) + (g.k ? 1 : 0);
+    data.kutuSayisi = say;
+    data.kutuGoster = say > 0;
+    if (say > 0) {
+      data.sonKutuSayisi = say;
+      data.yetkiAyar.sonKutuGorunurluk = { s: g.s, m: g.m, k: g.k };
+    }
+  }
+  function kutuBaslik(g) {
+    var adlar = [];
+    if (g.s) adlar.push('Siyah');
+    if (g.m) adlar.push('Mavi');
+    if (g.k) adlar.push('Kırmızı');
+    if (adlar.length === 1) return adlar[0];
+    if (adlar.length > 1) return adlar.length + ' Kutu';
+    return 'Kutu';
+  }
+  function kutuSecimHtml(attrName, g) {
+    var items = [
+      { key: 's', label: 'Siyah', on: g.s },
+      { key: 'm', label: 'Mavi', on: g.m },
+      { key: 'k', label: 'Kırmızı', on: g.k }
+    ];
+    return '<div class="kutu-secim-grup">' + items.map(function (it) {
+      return '<label class="kutu-secim-chip' + (it.on ? ' aktif' : '') + '">' +
+        '<input type="checkbox" ' + attrName + '="' + it.key + '"' + (it.on ? ' checked' : '') + '>' +
+        '<span class="kutu-renk-nokta ' + it.key + '"></span>' +
+        '<span>' + it.label + '</span>' +
+      '</label>';
+    }).join('') + '</div>';
+  }
   function isOpEnabled(rol, opId) {
     var op = OPERATIONS.find(function (o) { return o.id === opId; });
     if (!op) return false;
@@ -1863,7 +1922,8 @@ import './client-bridge.ts';
     var ters = !!opts.ters;
     var kasaRozet = !!opts.kasaRozet;
     var bos = opts.bos || 'Gösterilecek kayıt yok.';
-    var kAdet = kutuAdet();
+    var kGor = kutuGorunurluk();
+    var kAdet = (kGor.s ? 1 : 0) + (kGor.m ? 1 : 0) + (kGor.k ? 1 : 0);
     var kutuAcik = kAdet > 0;
     var yon = isYonetici();
 
@@ -1893,9 +1953,9 @@ import './client-bridge.ts';
       var dis = yon ? '' : ' disabled';
       var b = k.kutular || { s: false, m: false, k: false };
       var html = '<span class="uc-kutu-grup">';
-      if (kAdet >= 1) html += '<button type="button" class="renk-kutu kutu-siyah' + (b.s ? ' secili' : '') + '"' + dis + ' data-kutu="' + k.id + ':s" title="1. Kutu (Siyah)">' + (b.s ? '✓' : '') + '</button>';
-      if (kAdet >= 2) html += '<button type="button" class="renk-kutu kutu-mavi' + (b.m ? ' secili' : '') + '"' + dis + ' data-kutu="' + k.id + ':m" title="2. Kutu (Mavi)">' + (b.m ? '✓' : '') + '</button>';
-      if (kAdet >= 3) html += '<button type="button" class="renk-kutu kutu-kirmizi' + (b.k ? ' secili' : '') + '"' + dis + ' data-kutu="' + k.id + ':k" title="3. Kutu (Kırmızı)">' + (b.k ? '✓' : '') + '</button>';
+      if (kGor.s) html += '<button type="button" class="renk-kutu kutu-siyah' + (b.s ? ' secili' : '') + '"' + dis + ' data-kutu="' + k.id + ':s" title="Siyah Kutu (Takip)">' + (b.s ? '✓' : '') + '</button>';
+      if (kGor.m) html += '<button type="button" class="renk-kutu kutu-mavi' + (b.m ? ' secili' : '') + '"' + dis + ' data-kutu="' + k.id + ':m" title="Mavi Kutu">' + (b.m ? '✓' : '') + '</button>';
+      if (kGor.k) html += '<button type="button" class="renk-kutu kutu-kirmizi' + (b.k ? ' secili' : '') + '"' + dis + ' data-kutu="' + k.id + ':k" title="Kırmızı Kutu">' + (b.k ? '✓' : '') + '</button>';
       return html + '</span>';
     }
 
@@ -1904,7 +1964,7 @@ import './client-bridge.ts';
 
     var trs = kayitlar.map(function (k, idx) {
       var m = meta(k);
-      var islendi = kutuAcik && k.kutular && k.kutular.s;
+      var islendi = kGor.s && k.kutular && k.kutular.s;
       var yetkili = kayitYetkili(k);
       var secili = ui.seciliKayitId === k.id;
       var fotoBtn = (k.fotolar && k.fotolar.length) ? '<button type="button" class="foto-rozet-btn" data-makbuz="' + k.id + '">' + k.fotolar.length + ' Fotoğraf</button>' : '';
@@ -1980,7 +2040,7 @@ import './client-bridge.ts';
     var kutuW = kAdet === 1 ? 52 : (kAdet === 2 ? 74 : 95);
     return '<div class="tablo-sarmal"><table><thead><tr>' +
       '<th style="width:105px;">Tarih / Saat</th><th style="width:285px; min-width:265px;">İşlem Türü</th><th>Açıklama</th><th style="text-align:right; width:145px;">Tutar</th>' +
-      (kutuAcik ? '<th style="width:' + kutuW + 'px; text-align:center;">' + kAdet + ' Kutu</th>' : '') +
+      (kutuAcik ? '<th style="width:' + kutuW + 'px; text-align:center;">' + kutuBaslik(kGor) + '</th>' : '') +
       '<th style="width:185px; text-align:center;">İşlem</th>' +
       '</tr></thead><tbody>' + trs + '</tbody>' + (opts.tfoot || '') + '</table></div>' +
       '<div class="mobil-liste">' + mob + '</div>';
@@ -2749,7 +2809,8 @@ import './client-bridge.ts';
   function renderIslem() {
     var ks = aktifKasa();
     var yon = isYonetici();
-    var kAdet = kutuAdet();
+    var kGor = kutuGorunurluk();
+    var kAdet = (kGor.s ? 1 : 0) + (kGor.m ? 1 : 0) + (kGor.k ? 1 : 0);
     var kutuAcik = kAdet > 0;
 
     // İşlem Formu
@@ -2920,7 +2981,7 @@ import './client-bridge.ts';
       if (k.kasaId !== ks.id || k.teslimEdildi) return false;
       if (ks.tur === 'ana' && k.tarih !== todayIso) return false;
       if (!yon && !kulTumKasalarYetkili() && k.olusturanId !== aktifKul().id) return false;
-      if (kutuAcik && ui.sadeceIslenmeyen && k.kutular && k.kutular.s) return false;
+      if (kGor.s && ui.sadeceIslenmeyen && k.kutular && k.kutular.s) return false;
       return true;
     });
 
@@ -2944,8 +3005,8 @@ import './client-bridge.ts';
 
     var kutuKontrolHtml = kutuAcik
       ? ('<span class="islemler-kutu-kontroller">' +
-          '<button type="button" id="filtreBtn" class="' + (ui.sadeceIslenmeyen ? 'filtre-aktif' : '') + '">' + (ui.sadeceIslenmeyen ? 'Tümünü Göster' : 'Sadece İşlenmeyenler') + '</button>' +
-          '<button type="button" id="kutuAcKapatBtn" class="aktif-btn">' + kAdet + ' Kutu: Açık (Kapat)</button>' +
+          (kGor.s ? '<button type="button" id="filtreBtn" class="' + (ui.sadeceIslenmeyen ? 'filtre-aktif' : '') + '">' + (ui.sadeceIslenmeyen ? 'Tümünü Göster' : 'Sadece İşlenmeyenler') + '</button>' : '') +
+          '<button type="button" id="kutuAcKapatBtn" class="aktif-btn">' + kutuBaslik(kGor) + ': Açık (Gizle)</button>' +
         '</span>')
       : '';
 
@@ -3459,7 +3520,8 @@ import './client-bridge.ts';
     var ozetAcik = bakiyeMi ? ui.bakiyeOzetAcik : ui.aramaOzetAcik;
     if (!tumKasa && kasa !== 'hepsi' && erisIds.indexOf(kasa) === -1) kasa = 'hepsi';
 
-    var kAdet = kutuAdet();
+    var kGor = kutuGorunurluk();
+    var kAdet = (kGor.s ? 1 : 0) + (kGor.m ? 1 : 0) + (kGor.k ? 1 : 0);
     var kutuAcik = kAdet > 0;
     var kelimeler = kel.trim().toLocaleLowerCase('tr').split(/\s+/).filter(Boolean);
     var gBaz = cariGlobalBaz();
@@ -3513,7 +3575,7 @@ import './client-bridge.ts';
     return {
       tumKasa: tumKasa, havuz: havuz, eslesen: eslesen,
       kel: kel, bas: bas, bit: bit, tur: tur, kasa: kasa, kasaEtiket: kasaEtiket,
-      kutuF: kutuF, kAdet: kAdet, kutuAcik: kutuAcik, ozetAcik: ozetAcik,
+      kutuF: kutuF, kAdet: kAdet, kGor: kGor, kutuAcik: kutuAcik, ozetAcik: ozetAcik,
       arti: arti, eksi: eksi, net: net, netS: netS, gruplar: gruplar,
       donNakit: donNakit, donOdeme: donOdeme, donGider: donGider,
       donVisa: donVisa, donCek: donCek, donSenet: donSenet, donList: donList
@@ -3582,9 +3644,9 @@ import './client-bridge.ts';
         net: s === '+' ? t : (s === '-' ? -t : t),
         kaydeden: k.olusturanAd || '',
         durum: k.teslimEdildi ? 'Devredildi' : 'Aktif',
-        kutuS: v.kAdet >= 1 ? (b.s ? 'İşaretli' : 'Boş') : '',
-        kutuM: v.kAdet >= 2 ? (b.m ? 'İşaretli' : 'Boş') : '',
-        kutuK: v.kAdet >= 3 ? (b.k ? 'İşaretli' : 'Boş') : ''
+        kutuS: (v.kGor && v.kGor.s) ? (b.s ? 'İşaretli' : 'Boş') : '',
+        kutuM: (v.kGor && v.kGor.m) ? (b.m ? 'İşaretli' : 'Boş') : '',
+        kutuK: (v.kGor && v.kGor.k) ? (b.k ? 'İşaretli' : 'Boş') : ''
       };
     });
 
@@ -4312,9 +4374,10 @@ import './client-bridge.ts';
     var bit = bakiyeMi ? ui.bakiyeBit : ui.aramaBit;
     var tur = bakiyeMi ? ui.bakiyeTur : ui.aramaTur;
     var kasa = bakiyeMi ? ui.bakiyeKasa : ui.aramaKasa;
-    var kAdet = kutuAdet();
+    var kGor = kutuGorunurluk();
+    var kAdet = (kGor.s ? 1 : 0) + (kGor.m ? 1 : 0) + (kGor.k ? 1 : 0);
     var kutuAcik = kAdet > 0;
-    if (!kutuAcik || (kAdet < 2 && ui.aramaKutu.indexOf('m_') === 0) || (kAdet < 3 && ui.aramaKutu.indexOf('k_') === 0)) {
+    if (!kutuAcik || (!kGor.s && ui.aramaKutu.indexOf('s_') === 0) || (!kGor.m && ui.aramaKutu.indexOf('m_') === 0) || (!kGor.k && ui.aramaKutu.indexOf('k_') === 0)) {
       ui.aramaKutu = 'hepsi';
     }
     var kutuF = ui.aramaKutu;
@@ -4354,9 +4417,9 @@ import './client-bridge.ts';
         }).join('');
 
     var kutuFilterList = ['hepsi:Hepsi'];
-    if (kAdet >= 1) kutuFilterList.push('s_bos:Siyah Boş', 's_dolu:Siyah İşaretli');
-    if (kAdet >= 2) kutuFilterList.push('m_bos:Mavi Boş', 'm_dolu:Mavi İşaretli');
-    if (kAdet >= 3) kutuFilterList.push('k_bos:Kırmızı Boş', 'k_dolu:Kırmızı İşaretli');
+    if (kGor.s) kutuFilterList.push('s_bos:Siyah Boş', 's_dolu:Siyah İşaretli');
+    if (kGor.m) kutuFilterList.push('m_bos:Mavi Boş', 'm_dolu:Mavi İşaretli');
+    if (kGor.k) kutuFilterList.push('k_bos:Kırmızı Boş', 'k_dolu:Kırmızı İşaretli');
 
     var donemSecimHtml = !bakiyeMi ? (
       '<div class="donem-bar" style="margin-bottom:9px;">' +
@@ -4377,7 +4440,7 @@ import './client-bridge.ts';
           (!bakiyeMi ? '<button type="button" id="abPrintBtn" class="aksiyon-btn koyu" style="padding:5px 10px; font-size:12px;">A4 Yazdır</button>' : '') +
           (bakiyeMi && (gBazBar.tarih || gBazBar.ts) ? '<button type="button" id="abBazSonrasiBtn" class="aksiyon-btn cari-filtre-btn' + (ui.bakiyeSadeceBazSonrasi ? ' aktif' : '') + '" style="padding:5px 10px; font-size:12px;">' + (ui.bakiyeSadeceBazSonrasi ? 'Baz Sonrası: Açık' : 'Baz Sonrası (' + tarihTr(gBazBar.tarih || bugunIso()) + ')') + '</button>' : '') +
           (bakiyeMi && isYonetici() ? '<button type="button" id="abBakiyeExcelBtn" class="aksiyon-btn koyu" style="padding:5px 10px; font-size:12px;">Excel Toplu Yükle</button>' : '') +
-          (!bakiyeMi && kutuAcik ? '<button type="button" id="kutuAcKapatBtn" class="aksiyon-btn" style="padding:5px 10px; font-size:12px;">' + kAdet + ' Kutu: Açık</button>' : '') +
+          (!bakiyeMi && kutuAcik ? '<button type="button" id="kutuAcKapatBtn" class="aksiyon-btn" style="padding:5px 10px; font-size:12px;">' + kutuBaslik(kGor) + ': Açık</button>' : '') +
         '</div>' +
       '</div>' +
       donemSecimHtml +
@@ -4391,7 +4454,7 @@ import './client-bridge.ts';
         '<div class="filtre-alan"><label>Bitiş</label><input type="date" id="abBit" value="' + esc(bit) + '"></div>' +
         '<div class="filtre-alan"><label>İşlem Türü</label><select id="abTur">' + turOpts + '</select></div>' +
         '<div class="filtre-alan"><label>Kasa</label><select id="abKasa">' + kasaOpts + '</select></div>' +
-        (!bakiyeMi && kutuAcik ? '<div class="filtre-alan kutu-filtre-alan"><label>' + kAdet + ' Kutu</label><select id="abKutu">' +
+        (!bakiyeMi && kutuAcik ? '<div class="filtre-alan kutu-filtre-alan"><label>' + kutuBaslik(kGor) + '</label><select id="abKutu">' +
           kutuFilterList.map(function (x) {
             var p = x.split(':'); return '<option value="' + p[0] + '"' + (kutuF === p[0] ? ' selected' : '') + '>' + p[1] + '</option>';
           }).join('') + '</select></div>' : '') +
@@ -4494,18 +4557,14 @@ import './client-bridge.ts';
         '</div>' +
       '</div>';
 
+    var kGor = kutuGorunurluk();
     return '<div class="ayarlar-grid">' + ownerCard + destekCard + firmaBilgiCard +
-      '<div class="ayar-karti"><div><h3>İşletme & Görünüm</h3><p>Aktif firma adını ve işaret kutusu sayısını (0-3) düzenleyin.</p></div>' +
-        '<div style="display:flex; flex-direction:column; gap:8px;">' +
+      '<div class="ayar-karti"><div><h3>İşletme & Görünüm</h3><p>Aktif firma adını ve görünecek işaret kutularını (Siyah, Mavi, Kırmızı) tek tek seçin. Siyah kutu yalnızca takip amaçlıdır; açıklamaların üstü çizilmez.</p></div>' +
+        '<div style="display:flex; flex-direction:column; gap:9px;">' +
           '<div style="display:flex; gap:6px;"><input type="text" id="setFirmaInp" value="' + esc(data.firmaAd) + '" style="flex:1; padding:7px; border:1px solid #bfd3e7; border-radius:6px; color:#0e2239;"><button type="button" class="aksiyon-btn koyu" id="setFirmaBtn">Kaydet</button></div>' +
-          '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">' +
-            '<label for="setKutuSayisiSel" style="font-size:13px; font-weight:600; color:#0e2239;">İşaret Kutusu:</label>' +
-            '<select id="setKutuSayisiSel" style="padding:6px 8px; border:1px solid #bfd3e7; border-radius:6px; font-size:13px; color:#0e2239;">' +
-              '<option value="0"' + (kAdet === 0 ? ' selected' : '') + '>Kapalı (0 Kutu)</option>' +
-              '<option value="1"' + (kAdet === 1 ? ' selected' : '') + '>1 Kutu (Siyah)</option>' +
-              '<option value="2"' + (kAdet === 2 ? ' selected' : '') + '>2 Kutu (Siyah + Mavi)</option>' +
-              '<option value="3"' + (kAdet === 3 ? ' selected' : '') + '>3 Kutu (Siyah + Mavi + Kırmızı)</option>' +
-            '</select>' +
+          '<div style="display:flex; flex-direction:column; gap:6px;">' +
+            '<span style="font-size:12.5px; font-weight:600; color:#0e2239;">Görünecek İşaret Kutuları:</span>' +
+            kutuSecimHtml('data-kutu-gor', kGor) +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -6344,7 +6403,8 @@ import './client-bridge.ts';
     var hedefId = typeof seciliKulId === 'string' ? seciliKulId : '__saha_genel__';
     function cizModulModal(keepScroll) {
       var ya = data.yetkiAyar || defaultYetkiAyar();
-      var kAdet = kutuAdet();
+      var kGor = kutuGorunurluk();
+      var kAdet = (kGor.s ? 1 : 0) + (kGor.m ? 1 : 0) + (kGor.k ? 1 : 0);
       var ozelKulList = data.kullanicilar.filter(function (u) { return !isAnaYonetici(u); });
       var sahaList = ozelKulList.filter(function (u) { return u.rol === 'saha'; });
       var hedefKul = hedefId !== '__saha_genel__' ? ozelKulList.find(function (u) { return u.id === hedefId; }) : null;
@@ -6429,13 +6489,8 @@ import './client-bridge.ts';
       showModal(
         '<div class="modal-ust"><h2>SEKME, KUTU &amp; İŞLEM YETKİLERİ</h2><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
         '<div class="filtre-panel" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">' +
-          '<div><strong>İşaret Kutusu Sayısı</strong><div style="font-size:12px; color:#666;">Firmanızın ihtiyacına göre 1, 2 veya 3 kutu seçebilir ya da tamamen kapatabilirsiniz.</div></div>' +
-          '<select id="modKutuSayisi" style="padding:7px 10px; border:2px solid #bbb; border-radius:6px; font-weight:bold; font-size:13px;">' +
-            '<option value="0"' + (kAdet === 0 ? ' selected' : '') + '>Kapalı (0 Kutu)</option>' +
-            '<option value="1"' + (kAdet === 1 ? ' selected' : '') + '>1 Kutu (Siyah)</option>' +
-            '<option value="2"' + (kAdet === 2 ? ' selected' : '') + '>2 Kutu (Siyah + Mavi)</option>' +
-            '<option value="3"' + (kAdet === 3 ? ' selected' : '') + '>3 Kutu (Siyah + Mavi + Kırmızı)</option>' +
-          '</select>' +
+          '<div><strong>Görünecek İşaret Kutuları</strong><div style="font-size:12px; color:#666;">İstediğiniz kutuyu açıp kapatabilirsiniz. Siyah kutu yalnızca takip amaçlıdır; açıklamaların üstü çizilmez.</div></div>' +
+          kutuSecimHtml('data-mod-kutu-gor', kGor) +
         '</div>' +
         (ozelKulList.length ? (
           '<div class="filtre-panel" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#f0f6fc; border-color:#90caf9;">' +
@@ -6470,13 +6525,15 @@ import './client-bridge.ts';
         toast(hedefKul.ad + ' rol varsayılanına döndürüldü.');
       };
 
-      document.getElementById('modKutuSayisi').onchange = function (ev) {
-        var val = Math.max(0, Math.min(3, Number(ev.target.value) || 0));
-        data.kutuSayisi = val;
-        if (val > 0) data.sonKutuSayisi = val;
-        data.kutuGoster = val > 0;
-        save(); render();
-      };
+      document.querySelectorAll('[data-mod-kutu-gor]').forEach(function (cb) {
+        cb.onchange = function () {
+          var key = cb.getAttribute('data-mod-kutu-gor');
+          var g = kutuGorunurluk();
+          g[key] = cb.checked;
+          kutuGorunurlukAyarla(g);
+          save(); cizModulModal(true); render();
+        };
+      });
 
       document.querySelectorAll('[data-mod-sekme]').forEach(function (cb) {
         cb.onchange = function () {
@@ -6726,12 +6783,12 @@ import './client-bridge.ts';
     var kutuBtn = document.getElementById('kutuAcKapatBtn');
     if (kutuBtn) kutuBtn.onclick = function () {
       if (kutuAdet() > 0) {
-        data.sonKutuSayisi = kutuAdet();
-        data.kutuSayisi = 0;
+        kutuGorunurlukAyarla({ s: false, m: false, k: false });
       } else {
-        data.kutuSayisi = (data.sonKutuSayisi >= 1 && data.sonKutuSayisi <= 3) ? data.sonKutuSayisi : 3;
+        var son = data.yetkiAyar && data.yetkiAyar.sonKutuGorunurluk;
+        var restore = (son && (son.s || son.m || son.k)) ? son : { s: true, m: true, k: true };
+        kutuGorunurlukAyarla(restore);
       }
-      data.kutuGoster = data.kutuSayisi > 0;
       save(); render();
     };
 
@@ -7499,14 +7556,15 @@ import './client-bridge.ts';
           toast(err && err.message ? err.message : 'Oturum değiştirilemedi.');
         });
       };
-      var sks = document.getElementById('setKutuSayisiSel');
-      if (sks) sks.onchange = function () {
-        var val = Math.max(0, Math.min(3, Number(sks.value) || 0));
-        data.kutuSayisi = val;
-        if (val > 0) data.sonKutuSayisi = val;
-        data.kutuGoster = val > 0;
-        save(); render();
-      };
+      document.querySelectorAll('[data-kutu-gor]').forEach(function (cb) {
+        cb.onchange = function () {
+          var key = cb.getAttribute('data-kutu-gor');
+          var g = kutuGorunurluk();
+          g[key] = cb.checked;
+          kutuGorunurlukAyarla(g);
+          save(); render();
+        };
+      });
       var omm = document.getElementById('openModulModalBtn'); if (omm) omm.onclick = modulYonetModalAc;
       var okm = document.getElementById('openKasaModalBtn'); if (okm) okm.onclick = kasaYonetModalAc;
       var okl = document.getElementById('openKulModalBtn'); if (okl) okl.onclick = kulYonetModalAc;
