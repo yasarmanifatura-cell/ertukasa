@@ -18,6 +18,7 @@ export interface KisiYetki {
   islemKasaKilit?: boolean;
   cariYetki?: boolean;
   transferGondermeYetki?: boolean;
+  kutuYetki?: KutuGorunurluk;
 }
 
 export interface CariListItem {

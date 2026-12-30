@@ -269,7 +269,7 @@ import './client-bridge.ts';
   function buildSettingsPayload() {
     return {
       firmaAd: data.firmaAd,
-      kutuSayisi: kutuAdet(),
+      kutuSayisi: kutuVarsayilanAdet(),
       sonKutuSayisi: data.sonKutuSayisi || 3,
       sifreSor: !!data.sifreSor,
       yetkiAyar: data.yetkiAyar || defaultYetkiAyar(),
@@ -504,9 +504,9 @@ import './client-bridge.ts';
       firmaAd: data.firmaAd,
       lisans: companyLicense || null,
       destekErisim: companySupportAccess || { aktif: false, bitisTarihi: null, verilenKisi: null, destekModu: false },
-      kutuSayisi: kutuAdet(),
+      kutuSayisi: kutuVarsayilanAdet(),
       sonKutuSayisi: data.sonKutuSayisi || 3,
-      kutuGoster: Boolean(kutuAdet() > 0),
+      kutuGoster: Boolean(kutuVarsayilanAdet() > 0),
       sifreSor: Boolean(data.sifreSor),
       yetkiAyar: data.yetkiAyar || defaultYetkiAyar(),
       aktifKulId: data.aktifKulId,
@@ -1213,7 +1213,7 @@ import './client-bridge.ts';
     data.yetkiAyar.kisiYetki = data.yetkiAyar.kisiYetki || {};
     data.yetkiAyar.kisiYetki[u.id] = Object.assign({}, data.yetkiAyar.kisiYetki[u.id] || {}, patch || {});
   }
-  function kutuGorunurluk() {
+  function kutuVarsayilan() {
     var ya = data.yetkiAyar || {};
     if (ya.kutuGorunurluk && typeof ya.kutuGorunurluk === 'object') {
       return { s: Boolean(ya.kutuGorunurluk.s), m: Boolean(ya.kutuGorunurluk.m), k: Boolean(ya.kutuGorunurluk.k) };
@@ -1221,8 +1221,30 @@ import './client-bridge.ts';
     var n = Math.max(0, Math.min(3, Number(data.kutuSayisi) || 0));
     return { s: n >= 1, m: n >= 2, k: n >= 3 };
   }
-  function kutuAdet() {
-    var g = kutuGorunurluk();
+  function kutuVarsayilanAdet() {
+    var g = kutuVarsayilan();
+    return (g.s ? 1 : 0) + (g.m ? 1 : 0) + (g.k ? 1 : 0);
+  }
+  function kutuGorunurluk(u) {
+    u = u || aktifKul();
+    if (u && !isAnaYonetici(u)) {
+      var ky = getKisiYetki(u);
+      if (ky.kutuYetki && typeof ky.kutuYetki === 'object') {
+        return { s: Boolean(ky.kutuYetki.s), m: Boolean(ky.kutuYetki.m), k: Boolean(ky.kutuYetki.k) };
+      }
+    }
+    return kutuVarsayilan();
+  }
+  function kutuToggleYetkili(col, u) {
+    u = u || aktifKul();
+    var g = kutuGorunurluk(u);
+    if (!g[col]) return false;
+    if (u && u.rol === 'yonetici') return true;
+    var ky = getKisiYetki(u);
+    return Boolean(ky.kutuYetki && ky.kutuYetki[col]);
+  }
+  function kutuAdet(u) {
+    var g = kutuGorunurluk(u);
     return (g.s ? 1 : 0) + (g.m ? 1 : 0) + (g.k ? 1 : 0);
   }
   function kutuGorunurlukAyarla(next) {
@@ -1871,50 +1893,124 @@ import './client-bridge.ts';
     var inp = document.getElementById(inpId);
     var ul = document.getElementById(ulId);
     if (!inp || !ul) return;
-    var idx = -1, eslesen = [], lastPickTs = 0;
+    var idx = -1, eslesen = [], lastPickTs = 0, lastTouchTs = 0;
+    var blurTimer = null, touchActive = false, touchMoved = false;
+    var touchStartX = 0, touchStartY = 0, tapLi = null, openedAt = 0;
 
+    function gizle() {
+      ul.style.display = 'none';
+      idx = -1;
+    }
     function ciz() {
       var q = inp.value.trim().toLocaleLowerCase('tr');
-      if (q.length < 3) { ul.style.display = 'none'; eslesen = []; return; }
+      if (q.length < 3) { gizle(); eslesen = []; return; }
       eslesen = list.filter(function (s) {
         var l = s.toLocaleLowerCase('tr');
         return l.indexOf(q) !== -1 && l !== q;
       }).slice(0, 10);
-      if (!eslesen.length) { ul.style.display = 'none'; return; }
-      ul.innerHTML = eslesen.map(function (s, i) {
+      if (!eslesen.length) { gizle(); return; }
+      var headerHtml = '<li class="ac-baslik" role="presentation"><span>Kayıtlı İsimler</span><button type="button" class="ac-kapat-btn">Kapat</button></li>';
+      ul.innerHTML = headerHtml + eslesen.map(function (s, i) {
         var inner = (opts && opts.renderItem) ? opts.renderItem(s) : esc(s);
         return '<li class="ac-item' + (i === idx ? ' aktif' : '') + '" data-i="' + i + '">' + inner + '</li>';
       }).join('');
+      if (ul.style.display !== 'block') openedAt = Date.now();
       ul.style.display = 'block';
     }
     function sec(val) {
       lastPickTs = Date.now();
       inp.value = val;
-      ul.style.display = 'none';
+      gizle();
       onChange(val, true);
     }
-    inp.addEventListener('focus', ciz);
+    function iptalBlurTimer() {
+      if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
+    }
+    function planlaBlurGizle() {
+      iptalBlurTimer();
+      blurTimer = setTimeout(function () {
+        if (!touchActive && document.activeElement !== inp) gizle();
+      }, 220);
+    }
+    inp.addEventListener('focus', function () {
+      iptalBlurTimer();
+      ciz();
+    });
+    inp.addEventListener('blur', planlaBlurGizle);
     inp.addEventListener('input', function () { idx = -1; onChange(inp.value, false); ciz(); });
     inp.addEventListener('keydown', function (ev) {
       if (ul.style.display === 'block' && eslesen.length) {
         if (ev.key === 'ArrowDown') { ev.preventDefault(); idx = (idx + 1) % eslesen.length; ciz(); return; }
         if (ev.key === 'ArrowUp') { ev.preventDefault(); idx = idx <= 0 ? eslesen.length - 1 : idx - 1; ciz(); return; }
         if (ev.key === 'Enter' && idx >= 0) { ev.preventDefault(); sec(eslesen[idx]); return; }
-        if (ev.key === 'Escape') { ul.style.display = 'none'; return; }
+        if (ev.key === 'Escape') { gizle(); return; }
       }
       if (ev.key === 'Enter' && onEnter) { ev.preventDefault(); onEnter(); }
     });
-    function handleTap(ev) {
+
+    ul.addEventListener('touchstart', function (ev) {
+      if (!ev.touches || ev.touches.length !== 1) return;
+      iptalBlurTimer();
+      touchActive = true;
+      touchMoved = false;
+      lastTouchTs = Date.now();
+      touchStartX = ev.touches[0].clientX;
+      touchStartY = ev.touches[0].clientY;
+      tapLi = ev.target.closest('li[data-i]');
+    }, { passive: true });
+    ul.addEventListener('touchmove', function (ev) {
+      if (!touchActive || !ev.touches || !ev.touches.length) return;
+      var dx = Math.abs(ev.touches[0].clientX - touchStartX);
+      var dy = Math.abs(ev.touches[0].clientY - touchStartY);
+      if (dx > 8 || dy > 8) {
+        touchMoved = true;
+        tapLi = null;
+      }
+    }, { passive: true });
+    ul.addEventListener('touchcancel', function () {
+      touchActive = false;
+      touchMoved = false;
+      tapLi = null;
+    });
+    ul.addEventListener('touchend', function (ev) {
+      lastTouchTs = Date.now();
+      var wasMoved = touchMoved;
+      var startedLi = tapLi;
+      touchActive = false;
+      touchMoved = false;
+      tapLi = null;
+      if (wasMoved) return;
+      if (ev.target.closest('.ac-kapat-btn')) {
+        if (ev.cancelable) ev.preventDefault();
+        gizle();
+        return;
+      }
+      var endLi = ev.target.closest('li[data-i]');
+      if (!endLi || endLi !== startedLi) return;
+      if (Date.now() - openedAt < 180) return;
+      if (ev.cancelable) ev.preventDefault();
+      var val = eslesen[Number(endLi.getAttribute('data-i'))];
+      if (val !== undefined) sec(val);
+    });
+    ul.addEventListener('mousedown', function (ev) {
+      if (ev.button !== 0) return;
+      if (ev.target.closest('li[data-i]') || ev.target.closest('.ac-kapat-btn')) {
+        ev.preventDefault();
+      }
+    });
+    ul.addEventListener('click', function (ev) {
+      if (Date.now() - lastTouchTs < 600) return;
+      if (Date.now() - lastPickTs < 400) return;
+      if (ev.target.closest('.ac-kapat-btn')) {
+        ev.preventDefault();
+        gizle();
+        return;
+      }
       var li = ev.target.closest('li[data-i]');
       if (!li) return;
-      if (ev.type === 'click' && (Date.now() - lastPickTs < 400)) return;
-      if (ev.cancelable) ev.preventDefault();
       var val = eslesen[Number(li.getAttribute('data-i'))];
       if (val !== undefined) sec(val);
-    }
-    ul.addEventListener('pointerdown', handleTap);
-    ul.addEventListener('mousedown', handleTap);
-    ul.addEventListener('click', handleTap);
+    });
   }
 
   function tabloHtml(kayitlar, opts) {
@@ -1950,12 +2046,14 @@ import './client-bridge.ts';
     }
 
     function kutular(k) {
-      var dis = yon ? '' : ' disabled';
       var b = k.kutular || { s: false, m: false, k: false };
+      var disS = kutuToggleYetkili('s') ? '' : ' disabled';
+      var disM = kutuToggleYetkili('m') ? '' : ' disabled';
+      var disK = kutuToggleYetkili('k') ? '' : ' disabled';
       var html = '<span class="uc-kutu-grup">';
-      if (kGor.s) html += '<button type="button" class="renk-kutu kutu-siyah' + (b.s ? ' secili' : '') + '"' + dis + ' data-kutu="' + k.id + ':s" title="Siyah Kutu (Takip)">' + (b.s ? '✓' : '') + '</button>';
-      if (kGor.m) html += '<button type="button" class="renk-kutu kutu-mavi' + (b.m ? ' secili' : '') + '"' + dis + ' data-kutu="' + k.id + ':m" title="Mavi Kutu">' + (b.m ? '✓' : '') + '</button>';
-      if (kGor.k) html += '<button type="button" class="renk-kutu kutu-kirmizi' + (b.k ? ' secili' : '') + '"' + dis + ' data-kutu="' + k.id + ':k" title="Kırmızı Kutu">' + (b.k ? '✓' : '') + '</button>';
+      if (kGor.s) html += '<button type="button" class="renk-kutu kutu-siyah' + (b.s ? ' secili' : '') + '"' + disS + ' data-kutu="' + k.id + ':s" title="Siyah Kutu (Takip)">' + (b.s ? '✓' : '') + '</button>';
+      if (kGor.m) html += '<button type="button" class="renk-kutu kutu-mavi' + (b.m ? ' secili' : '') + '"' + disM + ' data-kutu="' + k.id + ':m" title="Mavi Kutu">' + (b.m ? '✓' : '') + '</button>';
+      if (kGor.k) html += '<button type="button" class="renk-kutu kutu-kirmizi' + (b.k ? ' secili' : '') + '"' + disK + ' data-kutu="' + k.id + ':k" title="Kırmızı Kutu">' + (b.k ? '✓' : '') + '</button>';
       return html + '</span>';
     }
 
@@ -3003,10 +3101,10 @@ import './client-bridge.ts';
       }
     }
 
-    var kutuKontrolHtml = kutuAcik
+    var kutuKontrolHtml = (kutuAcik && (kGor.s || isYonetici()))
       ? ('<span class="islemler-kutu-kontroller">' +
           (kGor.s ? '<button type="button" id="filtreBtn" class="' + (ui.sadeceIslenmeyen ? 'filtre-aktif' : '') + '">' + (ui.sadeceIslenmeyen ? 'Tümünü Göster' : 'Sadece İşlenmeyenler') + '</button>' : '') +
-          '<button type="button" id="kutuAcKapatBtn" class="aktif-btn">' + kutuBaslik(kGor) + ': Açık (Gizle)</button>' +
+          (isYonetici() ? '<button type="button" id="kutuAcKapatBtn" class="aktif-btn">' + kutuBaslik(kGor) + ': Açık (Gizle)</button>' : '') +
         '</span>')
       : '';
 
@@ -4440,7 +4538,7 @@ import './client-bridge.ts';
           (!bakiyeMi ? '<button type="button" id="abPrintBtn" class="aksiyon-btn koyu" style="padding:5px 10px; font-size:12px;">A4 Yazdır</button>' : '') +
           (bakiyeMi && (gBazBar.tarih || gBazBar.ts) ? '<button type="button" id="abBazSonrasiBtn" class="aksiyon-btn cari-filtre-btn' + (ui.bakiyeSadeceBazSonrasi ? ' aktif' : '') + '" style="padding:5px 10px; font-size:12px;">' + (ui.bakiyeSadeceBazSonrasi ? 'Baz Sonrası: Açık' : 'Baz Sonrası (' + tarihTr(gBazBar.tarih || bugunIso()) + ')') + '</button>' : '') +
           (bakiyeMi && isYonetici() ? '<button type="button" id="abBakiyeExcelBtn" class="aksiyon-btn koyu" style="padding:5px 10px; font-size:12px;">Excel Toplu Yükle</button>' : '') +
-          (!bakiyeMi && kutuAcik ? '<button type="button" id="kutuAcKapatBtn" class="aksiyon-btn" style="padding:5px 10px; font-size:12px;">' + kutuBaslik(kGor) + ': Açık</button>' : '') +
+          (!bakiyeMi && kutuAcik && isYonetici() ? '<button type="button" id="kutuAcKapatBtn" class="aksiyon-btn" style="padding:5px 10px; font-size:12px;">' + kutuBaslik(kGor) + ': Açık</button>' : '') +
         '</div>' +
       '</div>' +
       donemSecimHtml +
@@ -4557,13 +4655,13 @@ import './client-bridge.ts';
         '</div>' +
       '</div>';
 
-    var kGor = kutuGorunurluk();
+    var kGor = kutuVarsayilan();
     return '<div class="ayarlar-grid">' + ownerCard + destekCard + firmaBilgiCard +
-      '<div class="ayar-karti"><div><h3>İşletme & Görünüm</h3><p>Aktif firma adını ve görünecek işaret kutularını (Siyah, Mavi, Kırmızı) tek tek seçin. Siyah kutu yalnızca takip amaçlıdır; açıklamaların üstü çizilmez.</p></div>' +
+      '<div class="ayar-karti"><div><h3>İşletme & Görünüm</h3><p>Aktif firma adını ve yönetici/varsayılan işaret kutularını (Siyah, Mavi, Kırmızı) ayarlayın. Kişiye özel kutu seçimi için <strong>Kullanıcıları Yönet</strong> veya <strong>Yetki &amp; Modülleri Ayarla</strong> ekranını kullanın.</p></div>' +
         '<div style="display:flex; flex-direction:column; gap:9px;">' +
           '<div style="display:flex; gap:6px;"><input type="text" id="setFirmaInp" value="' + esc(data.firmaAd) + '" style="flex:1; padding:7px; border:1px solid #bfd3e7; border-radius:6px; color:#0e2239;"><button type="button" class="aksiyon-btn koyu" id="setFirmaBtn">Kaydet</button></div>' +
           '<div style="display:flex; flex-direction:column; gap:6px;">' +
-            '<span style="font-size:12.5px; font-weight:600; color:#0e2239;">Görünecek İşaret Kutuları:</span>' +
+            '<span style="font-size:12.5px; font-weight:600; color:#0e2239;">Yönetici / Varsayılan İşaret Kutuları:</span>' +
             kutuSecimHtml('data-kutu-gor', kGor) +
           '</div>' +
         '</div>' +
@@ -5874,6 +5972,8 @@ import './client-bridge.ts';
           return '<option value="' + esc(r.id) + '"' + (islemKasaVal === r.id ? ' selected' : '') + '>' + esc(r.ad) + '</option>';
         }).join('') + '<option value="__aktif__"' + (islemKasaVal === '__aktif__' ? ' selected' : '') + '>Son Seçili Kasa (Serbest)</option>';
 
+        var uKutuGor = kutuGorunurluk(u);
+        var uKutuOzel = Boolean(getKisiYetki(u).kutuYetki);
         var yetkiHtml = anaAdmin
           ? '<span style="font-size:12px; color:#1558a8; font-weight:600;">Ana Yönetici (Tüm Sekmeler, Kasalar ve Ayarlar)</span>'
           : '<div style="display:flex; flex-direction:column; gap:6px;">' +
@@ -5886,6 +5986,13 @@ import './client-bridge.ts';
                 '<label style="font-size:12px; cursor:pointer; white-space:nowrap;" title="Kasalar arası transfer yetkisi ver/al"><input type="checkbox" data-ktransfer="' + esc(u.id) + '"' + (transferAcik ? ' checked' : '') + '> Kasa Transferi</label>' +
                 '<label style="font-size:12px; cursor:pointer; white-space:nowrap;" title="İşaretliyse yetkili olduğu kasadan (ör. Ana Kasa) diğer aktif kasalara transfer gönderebilir"><input type="checkbox" data-ktrfgonder="' + esc(u.id) + '"' + (trfGonderAcik ? ' checked' : '') + '> Diğer Kasalara Transfer</label>' +
                 '<label style="font-size:12px; cursor:pointer; white-space:nowrap;" title="Nakit Ödeme yetkisi ver/al"><input type="checkbox" data-kodeme="' + esc(u.id) + '"' + (odemeAcik ? ' checked' : '') + '> Nakit Ödeme</label>' +
+              '</div>' +
+              '<div style="display:flex; flex-wrap:wrap; align-items:center; gap:7px;">' +
+                '<span style="font-size:11.5px; color:#3e5975; font-weight:600;">Kutular:</span>' +
+                '<label style="font-size:11.5px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;"><input type="checkbox" data-kkutu="' + esc(u.id) + ':s"' + (uKutuGor.s ? ' checked' : '') + '><span class="kutu-renk-nokta s"></span>Siyah</label>' +
+                '<label style="font-size:11.5px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;"><input type="checkbox" data-kkutu="' + esc(u.id) + ':m"' + (uKutuGor.m ? ' checked' : '') + '><span class="kutu-renk-nokta m"></span>Mavi</label>' +
+                '<label style="font-size:11.5px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;"><input type="checkbox" data-kkutu="' + esc(u.id) + ':k"' + (uKutuGor.k ? ' checked' : '') + '><span class="kutu-renk-nokta k"></span>Kırmızı</label>' +
+                (uKutuOzel ? '<span style="font-size:10.5px; color:#1558a8; font-weight:600;">(özel)</span>' : '<span style="font-size:10.5px; color:#6b829c;">(varsayılan)</span>') +
               '</div>' +
               '<div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">' +
                 '<span style="font-size:11.5px; color:#3e5975; font-weight:600;" title="Giriş yaptığında varsayılan açılacak kasa">Öncelikli Kasa:</span>' +
@@ -5988,6 +6095,17 @@ import './client-bridge.ts';
           setKisiYetki(u, { tumKasalarYetki: cb.checked });
           save(); render();
           toast(u.ad + (cb.checked ? ' artık tüm kasaları görebilir.' : ' yalnızca yetkili olduğu kasaları görür.'));
+        };
+      });
+      document.querySelectorAll('[data-kkutu]').forEach(function (cb) {
+        cb.onchange = function () {
+          var p = cb.getAttribute('data-kkutu').split(':');
+          var u = data.kullanicilar.find(function (x) { return x.id === p[0]; });
+          if (!u) return;
+          var cur = kutuGorunurluk(u);
+          cur[p[1]] = cb.checked;
+          setKisiYetki(u, { kutuYetki: cur });
+          save(); cizKulModal(true); render();
         };
       });
       document.querySelectorAll('[data-ktransfer]').forEach(function (cb) {
@@ -6403,12 +6521,13 @@ import './client-bridge.ts';
     var hedefId = typeof seciliKulId === 'string' ? seciliKulId : '__saha_genel__';
     function cizModulModal(keepScroll) {
       var ya = data.yetkiAyar || defaultYetkiAyar();
-      var kGor = kutuGorunurluk();
-      var kAdet = (kGor.s ? 1 : 0) + (kGor.m ? 1 : 0) + (kGor.k ? 1 : 0);
+      var kGor = kutuVarsayilan();
       var ozelKulList = data.kullanicilar.filter(function (u) { return !isAnaYonetici(u); });
       var sahaList = ozelKulList.filter(function (u) { return u.rol === 'saha'; });
       var hedefKul = hedefId !== '__saha_genel__' ? ozelKulList.find(function (u) { return u.id === hedefId; }) : null;
       if (!hedefKul) hedefId = '__saha_genel__';
+      var hedefKutuGor = hedefKul ? kutuGorunurluk(hedefKul) : kGor;
+      var hedefKutuOzel = Boolean(hedefKul && getKisiYetki(hedefKul).kutuYetki);
 
       var sahaArama = hedefKul
         ? kulAramaYetkili(hedefKul)
@@ -6489,12 +6608,18 @@ import './client-bridge.ts';
       showModal(
         '<div class="modal-ust"><h2>SEKME, KUTU &amp; İŞLEM YETKİLERİ</h2><button type="button" class="kapat-btn" id="mKapat">Kapat</button></div>' +
         '<div class="filtre-panel" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">' +
-          '<div><strong>Görünecek İşaret Kutuları</strong><div style="font-size:12px; color:#666;">İstediğiniz kutuyu açıp kapatabilirsiniz. Siyah kutu yalnızca takip amaçlıdır; açıklamaların üstü çizilmez.</div></div>' +
-          kutuSecimHtml('data-mod-kutu-gor', kGor) +
+          (hedefKul
+            ? ('<div><strong>' + esc(hedefKul.ad) + ' — İşaret Kutuları</strong><div style="font-size:12px; color:#666;">Bu kullanıcının görebileceği kutuları tek tek seçin (hiçbiri seçilmezse kutu sütunu gizlenir).' + (hedefKutuOzel ? ' <strong>(Kişiye özel ayarlı)</strong>' : ' (Şu an genel varsayılanı kullanıyor)') + '</div></div>' +
+               '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">' +
+                 kutuSecimHtml('data-mod-kisi-kutu', hedefKutuGor) +
+                 (hedefKutuOzel ? '<button type="button" class="aksiyon-btn" id="modKisiKutuSifirlaBtn" style="padding:5px 9px; font-size:11.5px;">↺ Varsayılana Dön</button>' : '') +
+               '</div>')
+            : ('<div><strong>Yönetici / Varsayılan İşaret Kutuları</strong><div style="font-size:12px; color:#666;">Ana yönetici ve özel kural verilmeyen kullanıcıların göreceği kutular. Kişiye özel kutu ayarlamak için aşağıdan kullanıcı seçin.</div></div>' +
+               kutuSecimHtml('data-mod-kutu-gor', kGor))) +
         '</div>' +
         (ozelKulList.length ? (
           '<div class="filtre-panel" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#f0f6fc; border-color:#90caf9;">' +
-            '<div><strong>Kişiye Özel Yetki Hedefi</strong><div style="font-size:12px; color:#0d47a1;">' + (hedefKul ? esc(hedefKul.ad) + ' için sekme, kasa transferi ve işlem yetkilerini tek tek özelleştiriyorsunuz.' : 'Genel saha ayarını veya listeden bir kullanıcı (Mustafa, Ahmet vb.) seçip özel yetki verin.') + '</div></div>' +
+            '<div><strong>Kişiye Özel Yetki Hedefi</strong><div style="font-size:12px; color:#0d47a1;">' + (hedefKul ? esc(hedefKul.ad) + ' için işaret kutuları, sekme, kasa transferi ve işlem yetkilerini tek tek özelleştiriyorsunuz.' : 'Genel saha ayarını veya listeden bir kullanıcı (Mustafa, Ahmet vb.) seçip özel yetki verin.') + '</div></div>' +
             '<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">' +
               '<select id="modHedefKulSel" style="padding:7px 10px; border:2px solid #1565c0; border-radius:6px; font-weight:bold; font-size:13px; background:#fff;">' + hedefOpts + '</select>' +
               (ozelVar ? '<button type="button" class="aksiyon-btn" id="modKisiSifirlaBtn" style="padding:6px 10px; font-size:12px;">↺ Rol Varsayılanına Dön</button>' : '') +
@@ -6528,12 +6653,29 @@ import './client-bridge.ts';
       document.querySelectorAll('[data-mod-kutu-gor]').forEach(function (cb) {
         cb.onchange = function () {
           var key = cb.getAttribute('data-mod-kutu-gor');
-          var g = kutuGorunurluk();
+          var g = kutuVarsayilan();
           g[key] = cb.checked;
           kutuGorunurlukAyarla(g);
           save(); cizModulModal(true); render();
         };
       });
+      document.querySelectorAll('[data-mod-kisi-kutu]').forEach(function (cb) {
+        cb.onchange = function () {
+          if (!hedefKul) return;
+          var key = cb.getAttribute('data-mod-kisi-kutu');
+          var g = kutuGorunurluk(hedefKul);
+          g[key] = cb.checked;
+          setKisiYetki(hedefKul, { kutuYetki: g });
+          save(); cizModulModal(true); render();
+        };
+      });
+      var mkkSif = document.getElementById('modKisiKutuSifirlaBtn');
+      if (mkkSif && hedefKul) mkkSif.onclick = function () {
+        var ky = getKisiYetki(hedefKul);
+        if (ky && ky.kutuYetki) delete ky.kutuYetki;
+        save(); cizModulModal(true); render();
+        toast(hedefKul.ad + ' için kutu görünürlüğü genel varsayılana döndürüldü.');
+      };
 
       document.querySelectorAll('[data-mod-sekme]').forEach(function (cb) {
         cb.onchange = function () {
@@ -6713,9 +6855,9 @@ import './client-bridge.ts';
     });
     document.querySelectorAll('[data-kutu]').forEach(function (b) {
       b.onclick = function () {
-        if (!isYonetici()) return;
         var p = b.getAttribute('data-kutu').split(':');
         var id = Number(p[0]), col = p[1];
+        if (!kutuToggleYetkili(col)) return;
             var tog = function (list) {
               list.forEach(function (k) { if (k.id === id) { k.kutular = k.kutular || { s: false, m: false, k: false }; k.kutular[col] = !k.kutular[col]; } });
             };
@@ -6782,7 +6924,8 @@ import './client-bridge.ts';
 
     var kutuBtn = document.getElementById('kutuAcKapatBtn');
     if (kutuBtn) kutuBtn.onclick = function () {
-      if (kutuAdet() > 0) {
+      if (!isYonetici()) return;
+      if (kutuVarsayilanAdet() > 0) {
         kutuGorunurlukAyarla({ s: false, m: false, k: false });
       } else {
         var son = data.yetkiAyar && data.yetkiAyar.sonKutuGorunurluk;
@@ -7189,9 +7332,9 @@ import './client-bridge.ts';
         });
         document.querySelectorAll('[data-kutu]').forEach(function (b) {
           b.onclick = function () {
-            if (!isYonetici()) return;
             var p = b.getAttribute('data-kutu').split(':');
             var id = Number(p[0]), col = p[1];
+            if (!kutuToggleYetkili(col)) return;
             data.kayitlar.forEach(function (k) {
               if (k.id === id) { k.kutular = k.kutular || { s: false, m: false, k: false }; k.kutular[col] = !k.kutular[col]; }
             });
@@ -7559,7 +7702,7 @@ import './client-bridge.ts';
       document.querySelectorAll('[data-kutu-gor]').forEach(function (cb) {
         cb.onchange = function () {
           var key = cb.getAttribute('data-kutu-gor');
-          var g = kutuGorunurluk();
+          var g = kutuVarsayilan();
           g[key] = cb.checked;
           kutuGorunurlukAyarla(g);
           save(); render();
@@ -7928,12 +8071,42 @@ import './client-bridge.ts';
     }
   });
 
-  document.addEventListener('mousedown', function (ev) {
+  function kapatDisAcListeleri(target) {
     document.querySelectorAll('.ac-list').forEach(function (ul) {
       var wrap = ul.closest('.ac-wrap');
-      if (!wrap || !wrap.contains(ev.target)) ul.style.display = 'none';
+      if (!wrap || !wrap.contains(target)) ul.style.display = 'none';
     });
-  });
+  }
+  document.addEventListener('mousedown', function (ev) { kapatDisAcListeleri(ev.target); });
+  document.addEventListener('touchstart', function (ev) { kapatDisAcListeleri(ev.target); }, { passive: true });
+
+  (function () {
+    var klavyeTimer = null;
+    function yaziAlaniMi(el) {
+      if (!el || !el.tagName) return false;
+      var tag = el.tagName.toUpperCase();
+      if (tag === 'TEXTAREA') return true;
+      if (tag !== 'INPUT') return false;
+      var type = (el.type || 'text').toLowerCase();
+      return type !== 'checkbox' && type !== 'radio' && type !== 'file' && type !== 'button' && type !== 'submit' && type !== 'range';
+    }
+    function mobilMi() {
+      return window.matchMedia && window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+    }
+    document.addEventListener('focusin', function (ev) {
+      if (!mobilMi() || !yaziAlaniMi(ev.target)) return;
+      if (klavyeTimer) { clearTimeout(klavyeTimer); klavyeTimer = null; }
+      document.body.classList.add('klavye-acik');
+    });
+    document.addEventListener('focusout', function () {
+      if (klavyeTimer) clearTimeout(klavyeTimer);
+      klavyeTimer = setTimeout(function () {
+        if (!yaziAlaniMi(document.activeElement)) {
+          document.body.classList.remove('klavye-acik');
+        }
+      }, 180);
+    });
+  })();
 
   document.addEventListener('click', function (ev) {
     var img = ev.target.closest('img[data-zoom]');
@@ -8762,9 +8935,19 @@ import './client-bridge.ts';
     target = Math.max(9.5, Math.min(12.5, target));
     inner.style.fontSize = target.toFixed(2) + 'px';
   }
+  var sonFooterGenislik = window.innerWidth;
   fitFooterText();
-  window.addEventListener('resize', fitFooterText);
-  window.addEventListener('orientationchange', function () { setTimeout(fitFooterText, 80); });
+  window.addEventListener('resize', function () {
+    if (window.innerWidth === sonFooterGenislik) return;
+    sonFooterGenislik = window.innerWidth;
+    fitFooterText();
+  });
+  window.addEventListener('orientationchange', function () {
+    setTimeout(function () {
+      sonFooterGenislik = window.innerWidth;
+      fitFooterText();
+    }, 120);
+  });
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(fitFooterText).catch(function () {});
   }

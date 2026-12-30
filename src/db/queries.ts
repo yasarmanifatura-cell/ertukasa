@@ -220,6 +220,13 @@ function sanitizeYetki(raw?: Partial<YetkiAyar> | null): YetkiAyar {
       if (typeof cfg.islemKasaId === 'string' && cfg.islemKasaId.trim()) {
         entry.islemKasaId = cfg.islemKasaId.trim().slice(0, 80);
       }
+      if (cfg.kutuYetki && typeof cfg.kutuYetki === 'object') {
+        entry.kutuYetki = {
+          s: Boolean(cfg.kutuYetki.s),
+          m: Boolean(cfg.kutuYetki.m),
+          k: Boolean(cfg.kutuYetki.k),
+        };
+      }
       if (Object.keys(entry).length > 0) {
         kisiClean[uid] = entry;
       }
